@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Minus, Plus } from "lucide-react";
 import { api, type CommentVote, type Reply } from "@/lib/board";
 import { Byline } from "./Byline";
 import { ThreadText } from "./ThreadMedia";
@@ -119,6 +119,7 @@ function CommentVotes({reply,threadId,username,onVote}:Pick<EditorProps,"threadI
 export function ThreadReplies({replies,threadId,username,canReply,canModerate,onPosted,moderation,onVote}:TreeProps) {
   const [replyingTo,setReplyingTo] = useState<string|null>(null);
   const [sort,setSort] = useState<CommentSort>("top");
+  const [collapsed,setCollapsed] = useState<Set<string>>(()=>new Set());
   const byParent = useMemo(()=>{
     const groups = new Map<string|null,Reply[]>();
     const ids = new Set(replies.map(reply=>reply.id));
@@ -139,10 +140,20 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
     return groups;
   },[replies,sort]);
 
+  function toggleBranch(id:string) {
+    setCollapsed(previous=>{
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   function renderBranch(parent:string|null,depth:number):ReactNode {
     const children = byParent.get(parent);
     if (!children?.length) return null;
-    return <ul className={depth===0?"space-y-5":depth<=4?"mt-4 space-y-4 border-l border-white/15 pl-3 sm:pl-5":"mt-4 space-y-4"}>
+    return <ul id={parent===null?undefined:"branch-"+parent} hidden={parent!==null && collapsed.has(parent)}
+      className={depth===0?"space-y-5":depth<=4?"mt-4 space-y-4 border-l border-white/15 pl-3 sm:pl-5":"mt-4 space-y-4"}>
       {children.map(reply=><li key={reply.id} id={"reply-"+reply.id} className="scroll-mt-5 min-w-0">
         <article className="min-w-0">
           {(!reply.removed || canModerate) && <div className="mb-2 flex flex-wrap items-center gap-3 font-mono text-xs text-zinc-400">
@@ -162,6 +173,13 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
           {canReply && !reply.removed && replyingTo===reply.id && <ReplyEditor key={reply.id}
             parent={reply} username={username} threadId={threadId} onCancel={()=>setReplyingTo(null)}
             onPosted={posted=>{onPosted(posted);setReplyingTo(current=>current===reply.id?null:current);}}/>}
+          {!!byParent.get(reply.id)?.length && <button type="button"
+            aria-expanded={!collapsed.has(reply.id)} aria-controls={"branch-"+reply.id}
+            onClick={()=>toggleBranch(reply.id)}
+            className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-xs text-zinc-400 hover:bg-white/5 hover:text-[#E4FF00] focus-visible:outline-[#E4FF00]">
+            {collapsed.has(reply.id) ? <Plus size={14} aria-hidden/> : <Minus size={14} aria-hidden/>}
+            {collapsed.has(reply.id)?"Expand replies":"Collapse replies"}
+          </button>}
         </article>
         {renderBranch(reply.id,depth+1)}
       </li>)}
