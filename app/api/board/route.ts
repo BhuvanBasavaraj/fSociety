@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
-import { database, authenticate, directory, findSociety, lifetime, pages, revoke, viewer } from "@/lib/database";
+import { database, authenticate, directory, findSociety, joinedSocieties, lifetime, pages, revoke, viewer } from "@/lib/database";
 import { societySlug, type Post } from "@/lib/board";
 import { wardenQuestions } from "@/lib/warden-questions";
 import { score } from "@/lib/warden-model.mjs";
@@ -18,6 +18,10 @@ export async function GET(req:NextRequest) {
     const db = database();
     const params = req.nextUrl.searchParams;
     if (params.has("session")) return json(await viewer(db,tokenFor(req)));
+    if (params.has("memberships")) {
+      const username = await viewer(db,tokenFor(req));
+      return username ? json(await joinedSocieties(db,username)) : fail("Log in to view memberships.",401);
+    }
     const application = params.get("warden");
     if (application) {
       const username = await viewer(db,tokenFor(req));
@@ -43,7 +47,11 @@ export async function GET(req:NextRequest) {
       return json({thread,replies,society,bans:bans.map(b=>b.username)});
     }
     const channel = params.get("channel");
-    const active = new Set((await directory()).map(s=>s.slug));
+    const homeUser = !channel && params.has("home") ? await viewer(db,tokenFor(req)) : null;
+    if (!channel && params.has("home") && !homeUser) return fail("Log in to view your home feed.",401);
+    const homeSocieties = homeUser ? await joinedSocieties(db,homeUser) : null;
+    if (homeSocieties?.length===0) return json([]);
+    const active = new Set(homeSocieties ?? (await directory()).map(s=>s.slug));
     if (channel && !active.has(channel)) return fail("Society not found",404);
     const removed = params.has("removed");
     if (removed) {
@@ -51,13 +59,22 @@ export async function GET(req:NextRequest) {
       const username = await viewer(db,tokenFor(req));
       if (!society?.wardens.some(w=>w.username===username)) return fail("Warden access required.",403);
     }
-    const posts = await pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
+    const readPosts = (slugs:string[]|null)=>pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
         .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
         .eq("removed",removed).eq("fs_replies.removed",false)
         .order("created_at",{ascending:false}).order("id").range(a,b);
-      return channel ? query.eq("channel",channel) : query;
+      if (channel) return query.eq("channel",channel);
+      return slugs ? query.in("channel",slugs) : query;
     });
+    const posts = [];
+    if (homeSocieties) {
+      // Keep each PostgREST URL bounded even when an account joins many societies.
+      for (let offset=0;offset<homeSocieties.length;offset+=100) {
+        posts.push(...await readPosts(homeSocieties.slice(offset,offset+100)));
+      }
+      posts.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at) || a.id.localeCompare(b.id));
+    } else posts.push(...await readPosts(null));
     return json(posts.filter(post=>active.has(post.channel)).map(({fs_replies,...post})=>({...post,replies:fs_replies[0]?.count ?? 0})));
   } catch { return unavailable(); }
 }
@@ -104,6 +121,19 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action === "membership") {
+    if (!username) return fail("Log in to join societies.",401);
+    if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
+    if (typeof data.society!=="string" || data.society.length>32 || typeof data.joined!=="boolean")
+      return fail("Invalid society membership.");
+    if (!await findSociety(data.society)) return fail("Society not found.",404);
+    if (data.joined) {
+      await db.from("fs_society_memberships").upsert({username,society:data.society},{ignoreDuplicates:true}).throwOnError();
+    } else {
+      await db.from("fs_society_memberships").delete().eq("username",username).eq("society",data.society).throwOnError();
+    }
+    return json(data.joined);
+  }
   if (action === "review-warden") {
     if (!username || data.username!==username) return fail("Admin session required.",403);
     if (typeof data.id !== "string" || !/^[0-9a-f-]{36}$/i.test(data.id) ||

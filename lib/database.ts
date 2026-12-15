@@ -20,6 +20,12 @@ export function database() {
 
 type DB = ReturnType<typeof database>;
 
+export async function joinedSocieties(db:DB, username:string) {
+  const rows = await pages<{society:string}>((from,to)=>db.from("fs_society_memberships")
+    .select("society").eq("username",username).order("society").range(from,to));
+  return rows.map(row=>row.society);
+}
+
 export async function isAdmin(db:DB, username:string|null) {
   if (!username) return false;
   const {data} = await db.from("fs_admins").select("username").eq("username",username).maybeSingle().throwOnError();

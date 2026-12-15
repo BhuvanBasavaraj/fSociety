@@ -55,15 +55,21 @@ function NavLink({ href, label, live, active }: { href: string; label: string; l
   );
 }
 
-function LeftSidebar({societies}:{societies:string[]}) {
+function LeftSidebar({societies,joined,signedIn}:{societies:string[];joined:string[];signedIn:boolean}) {
   const pathname = usePathname();
   return (
     <motion.aside initial={{ x: -280, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.8, ease: EASE }} className="hidden w-64 shrink-0 flex-col border-r border-white/10 bg-black lg:flex">
       <Logo />
       <nav aria-label="Channels" className="flex-1 overflow-y-auto py-6">
-        <p className="px-6 pb-3 text-[10px] tracking-[0.25em] text-zinc-600 font-mono">SOCIETIES</p>
-        <NavLink href="/board" label="all societies" active={pathname === "/board"} />
+        <NavLink href="/board" label="Home" active={pathname === "/board"} />
+        {signedIn && <>
+          <div className="my-4 mx-6 border-t border-white/10" />
+          <p className="px-6 pb-3 text-[10px] tracking-widest text-zinc-400 font-mono">JOINED SOCIETIES</p>
+          {joined.length ? joined.map(slug=><NavLink key={slug} href={"/s/"+slug} label={"s/"+slug} active={pathname==="/s/"+slug}/>)
+            : <p className="px-6 text-xs text-zinc-400">Join a society to see it here.</p>}
+        </>}
         <div className="my-4 mx-6 border-t border-white/10" />
+        <p className="px-6 pb-3 text-[10px] tracking-widest text-zinc-400 font-mono">DISCOVER SOCIETIES</p>
         {societies.map(c => <NavLink key={c} href={"/s/"+c} label={"s/"+c} active={pathname === "/s/"+c} />)}
       </nav>
 
@@ -155,28 +161,71 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
   const router = useRouter();
   const [sort, setSort] = useState<SortKey>("new");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [threads, setThreads] = useState<Post[]>([]);
-  const [status,setStatus] = useState("Loading threads…");
+  const [feed,setFeed] = useState<{key:string;threads:Post[];error?:string}>();
+  const [memberships,setMemberships] = useState<{username:string;slugs:string[];error?:string}>();
+  const [savingMembership,setSavingMembership] = useState(false);
+  const [membershipError,setMembershipError] = useState("");
   const [showRemoved,setShowRemoved] = useState(false);
   const isWarden = society?.wardens.some(w=>w.username===account.name) ?? false;
   const removed = isWarden && showRemoved;
+  const username = account.name;
+  const currentMemberships = username && memberships?.username===username ? memberships : undefined;
+  const joined = currentMemberships?.slugs ?? [];
+  const query = channel ? "?channel="+encodeURIComponent(channel)+(removed?"&removed=1":"") : username ? "?home=1" : "";
+  const key = query + "|" + (username ?? "");
+  const currentFeed = feed?.key===key ? feed : undefined;
+  const status = currentFeed ? currentFeed.error ?? "" : "Loading threads…";
 
   useEffect(()=>{
+    if (!username) return;
     let active = true;
-    api<Post[]>(channel ? "?channel="+encodeURIComponent(channel)+(removed?"&removed=1":"") : "").then(rows=>{
-      if(active){setThreads(rows);setStatus("")}
-    }).catch(()=>{if(active)setStatus("Supabase is unavailable. Refresh to retry.")});
+    api<string[]>("?memberships").then(slugs=>{
+      if(active) setMemberships({username,slugs});
+    }).catch(()=>{
+      if(active) setMemberships({username,slugs:[],error:"Could not load your memberships. Refresh to retry."});
+    });
     return ()=>{active=false};
-  },[channel,removed]);
+  },[username,channel]);
 
-  const sortedThreads = useMemo(()=>[...threads].sort((a,b)=>
+  useEffect(()=>{
+    if (!channel && username===undefined) return;
+    let active = true;
+    api<Post[]>(query).then(threads=>{
+      if(active) setFeed({key,threads});
+    }).catch(()=>{
+      if(active) setFeed({key,threads:[],error:"Could not load threads. Refresh to retry."});
+    });
+    return ()=>{active=false};
+  },[channel,key,query,username]);
+
+  async function changeMembership() {
+    if (!username || !channel || !currentMemberships || savingMembership) return;
+    setSavingMembership(true);
+    setMembershipError("");
+    const join = !joined.includes(channel);
+    try {
+      await api("",{action:"membership",username,society:channel,joined:join});
+      setMemberships(current=>{
+        if (current?.username!==username) return current;
+        const slugs = current.slugs.filter(slug=>slug!==channel);
+        if (join) slugs.push(channel);
+        return {username,slugs:slugs.sort()};
+      });
+    } catch(error) {
+      setMembershipError(error instanceof Error ? error.message : "Could not update your membership.");
+    } finally {
+      setSavingMembership(false);
+    }
+  }
+
+  const sortedThreads = useMemo(()=>[...(currentFeed?.threads ?? [])].sort((a,b)=>
     (channel ? Number(b.pinned)-Number(a.pinned) : 0) ||
-    (sort==="new" ? 0 : (b.signal+b.replies-b.noise)-(a.signal+a.replies-a.noise))),[threads,sort,channel]);
+    (sort==="new" ? 0 : (b.signal+b.replies-b.noise)-(a.signal+a.replies-a.noise))),[currentFeed,sort,channel]);
 
   return (
     <MotionConfig reducedMotion="user">
       <div className={`${mono.variable} ${sans.variable} flex h-screen overflow-hidden text-zinc-300 bg-black selection:bg-[#E4FF00] selection:text-black`}>
-        <LeftSidebar societies={societies} />
+        <LeftSidebar societies={societies} joined={joined} signedIn={Boolean(username)}/>
 
         <main className="relative min-w-0 flex-1 overflow-y-auto [scrollbar-width:none]">
           <div className="relative z-10 mx-auto max-w-4xl px-6 pb-16 pt-8">
@@ -188,19 +237,33 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
                 <Account {...account}/>
               </div>
             </div>
-            <nav className="flex gap-4 overflow-x-auto py-3 text-xs text-zinc-400 whitespace-nowrap lg:hidden">
-              <Link href="/board">All societies</Link>
-              {societies.map(c=><Link key={c} href={"/s/"+c}>s/{c}</Link>)}
+            <nav aria-label="Societies" className="py-3 text-sm text-zinc-400 lg:hidden">
+              <div className="flex gap-4 overflow-x-auto whitespace-nowrap pb-2">
+                <Link href="/board">Home</Link>
+                {joined.map(slug=><Link key={slug} href={"/s/"+slug}>s/{slug}</Link>)}
+              </div>
+              <details>
+                <summary className="cursor-pointer">Discover societies</summary>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {societies.map(slug=><Link key={slug} href={"/s/"+slug}>s/{slug}</Link>)}
+                </div>
+              </details>
             </nav>
             <div className="sticky top-0 z-20 -mx-6 mb-8 flex flex-wrap gap-3 items-center justify-between border-b border-white/10 bg-black/80 px-6 py-4 backdrop-blur-md">
               <div>
-                <h1 className="text-2xl font-bold tracking-tighter text-white font-sans">{channel ? "s/"+channel : "Live Feed"}</h1>
+                <h1 className="text-2xl font-bold tracking-tighter text-white font-sans">{channel ? "s/"+channel : username ? "Home feed" : "Live Feed"}</h1>
                 <p className="mt-1 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
                   {status || `${sortedThreads.length} THREADS`}
                 </p>
               </div>
 
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-4">
+                {channel && (username ? <button onClick={changeMembership}
+                  disabled={savingMembership || !currentMemberships || Boolean(currentMemberships.error)}
+                  className="border border-[#E4FF00]/50 px-3 py-2 text-xs font-semibold text-[#E4FF00] disabled:opacity-50">
+                  {savingMembership?"Saving…":joined.includes(channel)?"Leave society":"Join society"}
+                </button> : username===null && <Link href={"/login?back="+encodeURIComponent("/s/"+channel)}
+                  className="border border-[#E4FF00]/50 px-3 py-2 text-xs font-semibold text-[#E4FF00]">Join society</Link>)}
                 <div role="tablist" aria-label="Sort threads" className="flex gap-2 font-mono">
                   {SORTS.map((s) => {
                     const active = sort === s.key;
@@ -219,12 +282,15 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
               </div>
             </div>
 
+            {(membershipError || currentMemberships?.error) && <p role="alert" className="mb-4 text-sm text-red-300">{membershipError || currentMemberships?.error}</p>}
             {society && <Wardens society={society} username={account.name}/>}
             {isWarden && <button aria-pressed={removed} className="mb-5 text-sm text-[#E4FF00] underline"
-              onClick={()=>{setStatus("Loading threads…");setThreads([]);setShowRemoved(!removed)}}>
+              onClick={()=>setShowRemoved(!removed)}>
               {removed?"Show active threads":"Show removed threads"}
             </button>}
-            {!status && !threads.length && <p className="py-10 text-center text-zinc-400">{removed?"No removed threads.":"No threads yet. Start the first discussion."}</p>}
+            {!status && !sortedThreads.length && <p className="py-10 text-center text-zinc-400">
+              {removed?"No removed threads.":!channel && username ? (joined.length?"No threads in your joined societies yet.":"Join a society from Discover societies to fill your home feed.") : "No threads yet. Start the first discussion."}
+            </p>}
             <motion.div variants={feedVariants} initial="hidden" animate="show" className="flex flex-col gap-5">
                 {sortedThreads.map((t) => (
                   <ThreadCard key={t.id} t={t} />
@@ -236,7 +302,9 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
 
         {isModalOpen && <CreateThreadModal isOpen societies={societies} username={account.name ?? null} initialChannel={channel}
           onClose={()=>setIsModalOpen(false)} onSubmit={post=>{
-            if (!channel || post.channel===channel) setThreads(prev=>[post,...prev]);
+            if (!removed && (post.channel===channel || (!channel && (!username || joined.includes(post.channel))))) {
+              setFeed(current=>current?.key===key ? {...current,threads:[post,...current.threads]} : current);
+            }
             else router.push("/thread/"+post.id);
           }}/>}
       </div>

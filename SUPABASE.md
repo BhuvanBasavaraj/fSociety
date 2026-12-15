@@ -1,6 +1,6 @@
 # fSociety storage
 
-1. Run [board.sql](supabase/board.sql), [societies.sql](supabase/societies.sql), [warden-applications.sql](supabase/warden-applications.sql), and [warden-admin.sql](supabase/warden-admin.sql) in order in the Supabase SQL Editor.
+1. Run [board.sql](supabase/board.sql), [societies.sql](supabase/societies.sql), [warden-applications.sql](supabase/warden-applications.sql), [warden-admin.sql](supabase/warden-admin.sql), and [society-memberships.sql](supabase/society-memberships.sql) in order in the Supabase SQL Editor.
 2. In the project root, set NEXT_PUBLIC_SUPABASE_URL to the HTTPS project URL and SUPABASE_SERVICE_ROLE_KEY to the server secret or service role key in .env.local. Keep this key out of client code, commits and chat. The board no longer uses the public anonymous key.
 3. Restart Next.js after changing credentials. Use /login for sign-in and /login?mode=register to create a username. The home page remains open to guests.
 
