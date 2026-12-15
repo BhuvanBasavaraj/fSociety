@@ -12,7 +12,7 @@ function Access() {
   const router = useRouter();
   const register = params.get("mode")==="register";
   const dest = params.get("back") || "";
-  const back = /^\/(s|thread)\/[a-zA-Z0-9_-]+$/.test(dest) ? dest : "/board";
+  const back = dest === "/admin" || /^\/(s|thread)\/[a-zA-Z0-9_-]+$/.test(dest) ? dest : "/board";
   const [visible,setVisible] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");

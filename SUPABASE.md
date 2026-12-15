@@ -1,6 +1,6 @@
 # fSociety storage
 
-1. Run [board.sql](supabase/board.sql), [societies.sql](supabase/societies.sql), and [warden-applications.sql](supabase/warden-applications.sql) in order in the Supabase SQL Editor.
+1. Run [board.sql](supabase/board.sql), [societies.sql](supabase/societies.sql), [warden-applications.sql](supabase/warden-applications.sql), and [warden-admin.sql](supabase/warden-admin.sql) in order in the Supabase SQL Editor.
 2. In the project root, set NEXT_PUBLIC_SUPABASE_URL to the HTTPS project URL and SUPABASE_SERVICE_ROLE_KEY to the server secret or service role key in .env.local. Keep this key out of client code, commits and chat. The board no longer uses the public anonymous key.
 3. Restart Next.js after changing credentials. Use /login for sign-in and /login?mode=register to create a username. The home page remains open to guests.
 
@@ -10,7 +10,7 @@ The application uses fs_threads and fs_replies for permanent discussions and vot
 
 ### Reviewing Warden applications
 
-Supabase project administrators can review the saved prompts, answers and assessments in the `fs_warden_applications` table. The application returns only a submission receipt to the applicant. Review the answers before deciding whether to grant the role. The evaluator does not change Warden permissions.
+Grant a registered account access to `/admin` by inserting its exact lowercase username into `public.fs_admins` in the SQL Editor. Administrators can review the saved prompts, answers and assessments, then approve or reject each application. Approval grants the role in that society on the same transaction. Applicants see their review status.
 
 Run `node scripts/train-warden.mjs` to retrain the five text classifiers from zero on the labeled examples in the repository. Scores measure similarity to this small synthetic corpus. Real applicant answers and languages outside the English training set have not been validated. The evaluator leaves a criterion unscored when there is little overlap with known terms.
 

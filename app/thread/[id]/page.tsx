@@ -20,6 +20,7 @@ function ThreadContent() {
   const [thread, setThread] = useState<Post | null>(null);
   const [society,setSociety] = useState<Society|null>(null);
   const [changingLock,setChangingLock] = useState(false);
+  const [bans,setBans] = useState<string[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [newReply, setNewReply] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -27,13 +28,13 @@ function ThreadContent() {
 
   useEffect(() => {
     let active = true;
-    api<{thread:Post;replies:Reply[];society:Society|null}>("?thread="+encodeURIComponent(threadId))
+    api<{thread:Post;replies:Reply[];society:Society|null;bans:string[]}>("?thread="+encodeURIComponent(threadId))
       .then(data=>{
-        if(active){setThread(data.thread);setReplies(data.replies);setSociety(data.society)}
+        if(active){setThread(data.thread);setReplies(data.replies);setSociety(data.society);setBans(data.bans)}
       }).catch(()=>{if(active)setThread(null)})
       .finally(()=>{if(active)setIsLoading(false)});
     return ()=>{active=false};
-  }, [threadId]);
+  }, [threadId, account.name]);
 
   useEffect(()=>{
     if(!isLoading && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -65,16 +66,30 @@ function ThreadContent() {
   if (!thread) return <Link href="/board">Thread unavailable. Return to board</Link>;
 
   const isWarden = society?.wardens.some(w=>w.username===account.name);
-  async function changeLock(locked:boolean) {
+  async function moderate(field:"locked"|"pinned"|"removed"|"banned",value:boolean, options:{reply?:string;target?:string} = {}) {
     setChangingLock(true);
     try {
-      await api("",{action:"lock",thread:threadId,locked,username:account.name});
-      setThread(current=>current && {...current,locked});
+      await api("",{action:"moderate",thread:threadId,field,value,username:account.name,...options});
+      if (field==="banned" && options.target) {
+        const target = options.target;
+        setBans(current=>value ? [...new Set([...current,target])] : current.filter(name=>name!==target));
+      } else if (options.reply) {
+        setReplies(current=>current.map(reply=>reply.id===options.reply ? {...reply,removed:value} : reply));
+      } else {
+        setThread(current=>current && {...current,[field]:value});
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : "Could not update thread.");
     } finally {
       setChangingLock(false);
     }
+  }
+
+  function banControl(username:string|null) {
+    if (!isWarden || !username || society?.wardens.some(w=>w.username===username)) return null;
+    const banned = bans.includes(username);
+    return <button disabled={changingLock} className="text-[#E4FF00] underline"
+      onClick={()=>moderate("banned",!banned,{target:username})}>{banned?"Unban":"Ban"} @{username}</button>;
   }
 
   return (
@@ -93,15 +108,19 @@ function ThreadContent() {
             <span>THREAD #{thread.id}</span>
           </header>
           <h1 className="mb-6 text-2xl font-bold tracking-tight text-white">{thread.title}</h1>
+          {thread.removed && <p className="mb-3 text-sm text-red-300">Removed from the society feed.</p>}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400">{thread.excerpt}</p>
           {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words">{thread.body_text}</p>}
           {thread.media_url?.startsWith("https://") && <a className="mt-4 inline-block text-[#E4FF00]" href={thread.media_url} rel="noopener noreferrer" target="_blank">Open attachment ↗</a>}
           <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
             <span>BY: <Byline author={thread}/></span>
-            {isWarden && <button disabled={changingLock} className="ml-auto text-xs text-[#E4FF00]" onClick={()=>changeLock(!thread.locked)}>
-              {thread.locked ? "Reopen replies" : "Lock replies"}
-            </button>}
           </footer>
+          {isWarden && <div aria-label="Moderate thread" className="mt-5 flex flex-wrap gap-4 text-sm text-[#E4FF00]">
+            <button disabled={changingLock} onClick={()=>moderate("locked",!thread.locked)}>{thread.locked?"Unlock replies":"Lock replies"}</button>
+            <button disabled={changingLock} onClick={()=>moderate("pinned",!thread.pinned)}>{thread.pinned?"Unpin thread":"Pin thread"}</button>
+            <button disabled={changingLock} onClick={()=>moderate("removed",!thread.removed)}>{thread.removed?"Restore thread":"Remove thread"}</button>
+            {banControl(thread.username)}
+          </div>}
         </motion.article>
 
         {/* The Replies Feed */}
@@ -118,13 +137,20 @@ function ThreadContent() {
                 <span>{new Date(reply.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
               </div>
               <p className="text-sm leading-relaxed text-zinc-400">{reply.content}</p>
+              {isWarden && <div className="mt-2 flex flex-wrap gap-4 text-xs text-[#E4FF00]">
+                {reply.removed && <span className="text-red-300">Removed</span>}
+                <button disabled={changingLock} onClick={()=>moderate("removed",!reply.removed,{reply:reply.id})}>
+                  {reply.removed?"Restore reply":"Remove reply"}
+                </button>
+                {banControl(reply.username)}
+              </div>}
             </motion.div>
           ))}
         </div>
 
         {/* The Reply Input Terminal */}
-        {!society || thread.locked ? <p className="text-sm text-zinc-400">
-          {society ? "A Warden has locked replies." : "This discussion is archived."}
+        {!society || thread.locked || thread.removed || (account.name && bans.includes(account.name)) ? <p className="text-sm text-zinc-400">
+          {!society ? "This discussion is archived." : thread.removed ? "This discussion has been removed." : thread.locked ? "A Warden has locked replies." : "Posting is suspended in this society."}
         </p> : <div className="border border-white/10 bg-black p-6 shadow-2xl">
           <p className="mb-3 text-xs text-zinc-400">Replying as {account.name ? "@"+account.name : "Anonymous"}</p>
           <textarea maxLength={10000}

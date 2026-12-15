@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { api, type Society } from "@/lib/board";
 import { wardenQuestions } from "@/lib/warden-questions";
 
-type Receipt = {submitted_at:string};
+type Receipt = {submitted_at:string;status:"pending"|"approved"|"rejected"};
 
 export function WardenApplication({society,username}:{society:Society;username?:string|null}) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -61,7 +61,11 @@ export function WardenApplication({society,username}:{society:Society;username?:
       </header>
       {checking ? <p role="status">Checking application status…</p> : !username ?
         <Link className="text-[#E4FF00] underline" href={"/login?back="+encodeURIComponent("/s/"+society.slug)}>Log in to apply</Link>
-      : receipt ? <p role="status">Your application was submitted for review.</p>
+      : receipt ? <p role="status">{{
+        pending:"Your application was submitted for review.",
+        approved:"Your application was approved.",
+        rejected:"Your application was reviewed and declined.",
+      }[receipt.status]}</p>
       : <form onSubmit={submit} className="grid gap-6">
         <p className="text-sm leading-relaxed text-zinc-400">Explain what you would do and why. Write 60–2,400 characters per answer. Avoid including real names, contact information, or other identifying details. An automated assessment helps inform human review.</p>
         {questions.map(question=><label key={question.id} className="grid gap-2 text-sm font-semibold">

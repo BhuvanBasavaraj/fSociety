@@ -20,6 +20,12 @@ export function database() {
 
 type DB = ReturnType<typeof database>;
 
+export async function isAdmin(db:DB, username:string|null) {
+  if (!username) return false;
+  const {data} = await db.from("fs_admins").select("username").eq("username",username).maybeSingle().throwOnError();
+  return Boolean(data);
+}
+
 export async function directory() {
   return pages<Society>((from,to)=>database().from("fs_societies")
     .select("slug,founder,wardens:fs_wardens(username)").order("slug").range(from,to));
@@ -83,10 +89,11 @@ export async function historyFor(name:string) {
   const {data} = await db.from("fs_users").select("name").eq("name",name).maybeSingle().throwOnError();
   if (!data) return null;
   const threads = await pages<Pick<Post,"id"|"title"|"channel"|"created_at">>((a,b)=>
-    db.from("fs_threads").select("id,title,channel,created_at").eq("username",name)
+    db.from("fs_threads").select("id,title,channel,created_at").eq("username",name).eq("removed",false)
       .order("created_at",{ascending:false}).order("id").range(a,b));
   const read = (mine:boolean)=>pages<Reply & {thread_id:string;post:Pick<Post,"channel"|"title"|"username">}>((a,b)=>
     db.from("fs_replies").select("*,post:fs_threads!inner(title,channel,username)")
+      .eq("removed",false).eq("post.removed",false)
       .eq(mine?"username":"post.username",name).order("created_at",{ascending:false}).order("id").range(a,b));
   const [own,received] = await Promise.all([read(true),read(false)]);
   const comments:Comment[] = [...own,...received.filter(c=>c.username!==name)].map(({post,...c})=>({

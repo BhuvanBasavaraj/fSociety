@@ -115,7 +115,7 @@ function ThreadCard({ t }: { t: Post }) {
         )}
 
        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
-          <span>THREAD <span className="text-zinc-400">#{t.id}</span>{t.locked && " · LOCKED"}</span>
+          <span>THREAD <span className="text-zinc-400">#{t.id}</span>{t.locked && " · LOCKED"}{t.pinned && " · PINNED"}{t.removed && " · REMOVED"}</span>
           <span className="flex items-center gap-3">
             <Link className="relative z-10 normal-case hover:text-white" href={"/s/"+t.channel}>s/{t.channel}</Link>
             {/* THE NEW EXPLICIT TAG */}
@@ -148,7 +148,7 @@ function ThreadCard({ t }: { t: Post }) {
   );
 }
 
-export function Feed({channel,directory}:{channel?:string;directory:Society[]}) {
+export function Feed({channel,directory,showAdmin=false}:{channel?:string;directory:Society[];showAdmin?:boolean}) {
   const societies = directory.map(s=>s.slug);
   const society = directory.find(s=>s.slug===channel);
   const account = useAccount();
@@ -157,17 +157,21 @@ export function Feed({channel,directory}:{channel?:string;directory:Society[]}) 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [threads, setThreads] = useState<Post[]>([]);
   const [status,setStatus] = useState("Loading threads…");
+  const [showRemoved,setShowRemoved] = useState(false);
+  const isWarden = society?.wardens.some(w=>w.username===account.name) ?? false;
+  const removed = isWarden && showRemoved;
 
   useEffect(()=>{
     let active = true;
-    api<Post[]>(channel ? "?channel="+encodeURIComponent(channel) : "").then(rows=>{
+    api<Post[]>(channel ? "?channel="+encodeURIComponent(channel)+(removed?"&removed=1":"") : "").then(rows=>{
       if(active){setThreads(rows);setStatus("")}
     }).catch(()=>{if(active)setStatus("Supabase is unavailable. Refresh to retry.")});
     return ()=>{active=false};
-  },[channel]);
+  },[channel,removed]);
 
-  const sortedThreads = useMemo(()=> sort==="new" ? threads :
-    [...threads].sort((a,b)=>(b.signal+b.replies-b.noise)-(a.signal+a.replies-a.noise)),[threads,sort]);
+  const sortedThreads = useMemo(()=>[...threads].sort((a,b)=>
+    (channel ? Number(b.pinned)-Number(a.pinned) : 0) ||
+    (sort==="new" ? 0 : (b.signal+b.replies-b.noise)-(a.signal+a.replies-a.noise))),[threads,sort,channel]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -179,7 +183,10 @@ export function Feed({channel,directory}:{channel?:string;directory:Society[]}) 
 
             <div className="flex flex-wrap items-center justify-between gap-4 pb-3">
               <CreateSociety username={account.name}/>
-              <Account {...account}/>
+              <div className="flex items-center gap-4">
+                {showAdmin && account.name && <Link href="/admin" className="text-xs text-[#E4FF00] hover:underline">Admin</Link>}
+                <Account {...account}/>
+              </div>
             </div>
             <nav className="flex gap-4 overflow-x-auto py-3 text-xs text-zinc-400 whitespace-nowrap lg:hidden">
               <Link href="/board">All societies</Link>
@@ -213,7 +220,11 @@ export function Feed({channel,directory}:{channel?:string;directory:Society[]}) 
             </div>
 
             {society && <Wardens society={society} username={account.name}/>}
-            {!status && !threads.length && <p className="py-10 text-center text-zinc-400">No threads yet. Start the first discussion.</p>}
+            {isWarden && <button aria-pressed={removed} className="mb-5 text-sm text-[#E4FF00] underline"
+              onClick={()=>{setStatus("Loading threads…");setThreads([]);setShowRemoved(!removed)}}>
+              {removed?"Show active threads":"Show removed threads"}
+            </button>}
+            {!status && !threads.length && <p className="py-10 text-center text-zinc-400">{removed?"No removed threads.":"No threads yet. Start the first discussion."}</p>}
             <motion.div variants={feedVariants} initial="hidden" animate="show" className="flex flex-col gap-5">
                 {sortedThreads.map((t) => (
                   <ThreadCard key={t.id} t={t} />

@@ -22,7 +22,7 @@ export async function GET(req:NextRequest) {
     if (application) {
       const username = await viewer(db,tokenFor(req));
       if (!username) return fail("Log in to view your application.",401);
-      const {data} = await db.from("fs_warden_applications").select("submitted_at")
+      const {data} = await db.from("fs_warden_applications").select("submitted_at,status")
         .eq("society",application).eq("applicant",username).maybeSingle().throwOnError();
       return json(data);
     }
@@ -30,17 +30,31 @@ export async function GET(req:NextRequest) {
     if (id) {
       const {data:thread} = await db.from("fs_threads").select("*").eq("id",id).maybeSingle().throwOnError();
       if (!thread) return fail("Thread not found",404);
-      const replies = await pages((a,b)=>db.from("fs_replies").select("*").eq("thread_id",id)
-        .order("created_at").order("id").range(a,b));
       const society = await findSociety(thread.channel);
-      return json({thread,replies,society});
+      const username = await viewer(db,tokenFor(req));
+      const canModerate = society?.wardens.some(w=>w.username===username) ?? false;
+      if (thread.removed && !canModerate) return fail("Thread not found",404);
+      const replies = await pages((a,b)=>{
+        const query = db.from("fs_replies").select("*").eq("thread_id",id).order("created_at").order("id").range(a,b);
+        return canModerate ? query : query.eq("removed",false);
+      });
+      const bans = canModerate ? await pages<{username:string}>((a,b)=>db.from("fs_society_bans")
+        .select("username").eq("society",thread.channel).order("username").range(a,b)) : [];
+      return json({thread,replies,society,bans:bans.map(b=>b.username)});
     }
     const channel = params.get("channel");
     const active = new Set((await directory()).map(s=>s.slug));
     if (channel && !active.has(channel)) return fail("Society not found",404);
+    const removed = params.has("removed");
+    if (removed) {
+      const society = channel ? await findSociety(channel) : null;
+      const username = await viewer(db,tokenFor(req));
+      if (!society?.wardens.some(w=>w.username===username)) return fail("Warden access required.",403);
+    }
     const posts = await pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
-        .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,locked,fs_replies(count)")
+        .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
+        .eq("removed",removed).eq("fs_replies.removed",false)
         .order("created_at",{ascending:false}).order("id").range(a,b);
       return channel ? query.eq("channel",channel) : query;
     });
@@ -90,6 +104,17 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action === "review-warden") {
+    if (!username || data.username!==username) return fail("Admin session required.",403);
+    if (typeof data.id !== "string" || !/^[0-9a-f-]{36}$/i.test(data.id) ||
+        !["approved","rejected"].includes(data.decision)) return fail("Invalid review.");
+    const {data:decision,error} = await db.rpc("fs_review_warden",{application_id:data.id,reviewer:username,decision:data.decision});
+    if (error?.code==="PT403") return fail("Admin access required.",403);
+    if (error?.code==="PT404") return fail("Application not found.",404);
+    if (error?.code==="PT409") return fail("This application has already been reviewed.",409);
+    if (error) throw error;
+    return json(decision);
+  }
   if (action === "apply-warden") {
     if (!username) return fail("Log in to apply.",401);
     if (data.username !== username) return fail("Your session changed. Refresh to continue.",409);
@@ -113,7 +138,7 @@ async function write(req:NextRequest) {
     const {data:receipt,error} = await db.from("fs_warden_applications")
       .insert({society:society.slug,applicant:username,questions,answers,
         evaluation:{version:weights.version,criteria,requiresHumanReview:true}})
-      .select("submitted_at").single();
+      .select("submitted_at,status").single();
     if (error?.code === "23505") return fail("You already applied to this society.",409);
     if (error) throw error;
     return json(receipt);
@@ -141,28 +166,54 @@ async function write(req:NextRequest) {
     if (!valid(channel,32) || !await findSociety(channel) || !valid(title,180) || !valid(excerpt,2000) ||
       typeof body_text!=="string" || body_text.length>50000) return fail("Check the society, title and text lengths.");
     if (media_url && (typeof media_url!=="string" || !media_url.startsWith(process.env.NEXT_PUBLIC_SUPABASE_URL+"/storage/v1/object/public/evidence-vault/"))) return fail("Invalid attachment");
-    const {data:post} = await db.from("fs_threads").insert({
+    const {data:post,error} = await db.from("fs_threads").insert({
       id,channel,title:title.trim(),excerpt:excerpt.trim(),body_text,media_url:media_url||null,
       is_explicit:!!is_explicit,created_at:created,username
-    }).select().single().throwOnError();
+    }).select().single();
+    if (error?.code==="PT403") return fail("Posting is suspended in this society.",403);
+    if (error) throw error;
     return json({...post,replies:0});
   }
   if (!valid(data.thread,100)) return fail("Invalid thread");
-  const {data:thread} = await db.from("fs_threads").select("id,channel,locked").eq("id",data.thread).maybeSingle().throwOnError();
+  const {data:thread} = await db.from("fs_threads").select("id,channel,locked,removed").eq("id",data.thread).maybeSingle().throwOnError();
   if (!thread) return fail("Thread not found",404);
   const society = await findSociety(thread.channel);
   if (!society) return fail("This discussion is archived.",409);
-  if (action==="lock" && typeof data.locked==="boolean") {
+  if (action==="moderate" || action==="lock") {
     if (!username || !society.wardens.some(w=>w.username===username)) return fail("Warden access required.",403);
-    await db.from("fs_threads").update({locked:data.locked}).eq("id",thread.id).throwOnError();
-    return json(data.locked);
+    const field = action==="lock" ? "locked" : data.field;
+    const value = action==="lock" ? data.locked : data.value;
+    if (typeof value!=="boolean") return fail("Invalid moderation action.");
+    if (field==="banned") {
+      const target = data.target;
+      if (typeof target!=="string" || !/^[a-z0-9_]{3,24}$/.test(target) || society.wardens.some(w=>w.username===target))
+        return fail("Choose a registered member who is not a Warden of this society.");
+      if (value) {
+        const {error} = await db.from("fs_society_bans").upsert({society:thread.channel,username:target},{ignoreDuplicates:true});
+        if (error?.code==="23503") return fail("Account not found.",404);
+        if (error) throw error;
+      } else {
+        await db.from("fs_society_bans").delete().eq("society",thread.channel).eq("username",target).throwOnError();
+      }
+    } else if (data.reply!==undefined) {
+      if (field!=="removed" || !valid(data.reply,100)) return fail("Invalid reply action.");
+      const {data:reply} = await db.from("fs_replies").update({removed:value})
+        .eq("thread_id",thread.id).eq("id",data.reply).select("id").maybeSingle().throwOnError();
+      if (!reply) return fail("Reply not found.",404);
+    } else {
+      if (field!=="locked" && field!=="pinned" && field!=="removed") return fail("Invalid thread action.");
+      await db.from("fs_threads").update({[field]:value}).eq("id",thread.id).throwOnError();
+    }
+    return json(value);
   }
+  if (thread.removed) return fail("Thread not found",404);
   if (action==="reply" && valid(data.content,10000)) {
     if (thread.locked) return fail("Replies are locked.",409);
     const {data:reply,error} = await db.from("fs_replies").insert({
       id,thread_id:data.thread,content:data.content.trim(),created_at:created,username
     }).select().single();
     if (error?.code==="PT409") return fail("Replies are locked.",409);
+    if (error?.code==="PT403") return fail("Posting is suspended in this society.",403);
     if (error) throw error;
     return json(reply);
   }
