@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Reply } from "@/lib/board";
+import Link from "next/link";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { api, type CommentVote, type Reply } from "@/lib/board";
 import { Byline } from "./Byline";
 import { ThreadText } from "./ThreadMedia";
 
@@ -64,6 +66,53 @@ type TreeProps = Pick<EditorProps,"threadId"|"username"|"onPosted"> & {
   moderation:(reply:Reply)=>ReactNode;
 };
 
+function CommentVotes({reply,threadId,username}:Pick<EditorProps,"threadId"|"username"> & {reply:Reply}) {
+  const [updated,setUpdated] = useState<{vote_score:number;viewer_vote:CommentVote}>();
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const score = updated?.vote_score ?? reply.vote_score;
+  const vote = updated?.viewer_vote ?? reply.viewer_vote ?? 0;
+  const link = "/login?back="+encodeURIComponent("/thread/"+threadId);
+  const buttonStyle = "inline-flex h-8 w-8 items-center justify-center rounded border border-white/15 hover:border-[#E4FF00] hover:text-[#E4FF00] disabled:opacity-60";
+
+  async function cast(direction:CommentVote) {
+    if (!username || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await api<{vote_score:number;viewer_vote:CommentVote}>("",{
+        action:"comment-vote",thread:threadId,reply:reply.id,username,value:vote===direction?0:direction,
+      });
+      setUpdated(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your vote.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function control(direction:1|-1) {
+    const name = direction===1?"Upvote":"Downvote";
+    const Icon = direction===1?ArrowUp:ArrowDown;
+    return username===null
+      ? <Link href={link} aria-label={"Log in to "+name.toLowerCase()} className={buttonStyle}><Icon size={16} aria-hidden/></Link>
+      : <button type="button" aria-label={name} aria-pressed={vote===direction}
+          disabled={busy || !username} onClick={()=>cast(direction)}
+          className={buttonStyle + (vote===direction?" border-[#E4FF00] bg-[#E4FF00]/10 text-[#E4FF00]":"")}>
+          <Icon size={16} aria-hidden/>
+        </button>;
+  }
+
+  return <div>
+    <div role="group" aria-label="Comment votes" className="inline-flex items-center gap-2 text-zinc-400">
+      {control(1)}
+      <output aria-label="Vote score" className="min-w-6 text-center font-mono text-sm tabular-nums text-zinc-100">{score}</output>
+      {control(-1)}
+    </div>
+    {error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
+  </div>;
+}
+
 export function ThreadReplies({replies,threadId,username,canReply,canModerate,onPosted,moderation}:TreeProps) {
   const [replyingTo,setReplyingTo] = useState<string|null>(null);
   const byParent = useMemo(()=>{
@@ -91,9 +140,12 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-300">
             {reply.removed && !canModerate ? <em className="text-zinc-400">Comment removed</em> : <ThreadText text={reply.content}/>}
           </p>
-          {canReply && !reply.removed && <button type="button" aria-expanded={replyingTo===reply.id}
-            className="mt-2 text-xs font-semibold text-[#E4FF00] hover:underline"
-            onClick={()=>setReplyingTo(current=>current===reply.id?null:reply.id)}>Reply</button>}
+          {!reply.removed && <div className="mt-2 flex flex-wrap items-start gap-4">
+            <CommentVotes key={username ?? ""} reply={reply} threadId={threadId} username={username}/>
+            {canReply && <button type="button" aria-expanded={replyingTo===reply.id}
+              className="h-8 text-xs font-semibold text-[#E4FF00] hover:underline"
+              onClick={()=>setReplyingTo(current=>current===reply.id?null:reply.id)}>Reply</button>}
+          </div>}
           {canModerate && moderation(reply)}
           {canReply && !reply.removed && replyingTo===reply.id && <ReplyEditor key={reply.id}
             parent={reply} username={username} threadId={threadId} onCancel={()=>setReplyingTo(null)}

@@ -8,7 +8,11 @@ export type Post = Author & {
   media_url:string | null; media_urls?:string[]; created_at:string; is_explicit:boolean;
   signal:number; noise:number; replies:number; locked:boolean; pinned:boolean; removed:boolean;
 };
-export type Reply = Author & {id:string; content:string; created_at:string; removed:boolean; parent_id:string | null};
+export type CommentVote = -1 | 0 | 1;
+export type Reply = Author & {
+  id:string; content:string; created_at:string; removed:boolean; parent_id:string | null;
+  vote_score:number; viewer_vote?:CommentVote;
+};
 
 export async function api<T>(query = "", body?: object): Promise<T> {
   const res = await fetch("/api/board"+query, {

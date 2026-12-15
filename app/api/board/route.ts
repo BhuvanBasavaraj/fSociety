@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { database, authenticate, directory, findSociety, joinedSocieties, lifetime, pages, revoke, viewer } from "@/lib/database";
-import { societySlug, type Post, type Reply } from "@/lib/board";
+import { societySlug, type CommentVote, type Post, type Reply } from "@/lib/board";
 import { wardenQuestions } from "@/lib/warden-questions";
 import { score } from "@/lib/warden-model.mjs";
 import weights from "@/lib/warden-weights.json";
@@ -39,9 +39,16 @@ export async function GET(req:NextRequest) {
       const username = await viewer(db,tokenFor(req));
       const canModerate = society?.wardens.some(w=>w.username===username) ?? false;
       if (thread.removed && !canModerate) return fail("Thread not found",404);
-      const rows = await pages<Reply>((a,b)=>db.from("fs_replies")
-        .select("id,parent_id,content,created_at,removed,username,legacy_author")
-        .eq("thread_id",id).order("created_at").order("id").range(a,b));
+      const [rows, viewerVotes] = await Promise.all([
+        pages<Reply>((a,b)=>db.from("fs_replies")
+          .select("id,parent_id,content,created_at,removed,username,legacy_author,vote_score")
+          .eq("thread_id",id).order("created_at").order("id").range(a,b)),
+        username ? pages<{reply_id:string;value:CommentVote}>((a,b)=>db.from("fs_comment_votes")
+          .select("reply_id,value,reply:fs_replies!inner(thread_id,removed)")
+          .eq("username",username).eq("reply.thread_id",id).eq("reply.removed",false)
+          .order("reply_id").range(a,b)) : [],
+      ]);
+      const votes = new Map(viewerVotes.map(vote=>[vote.reply_id,vote.value]));
       // Keep removed ancestors as placeholders only where needed to preserve a visible branch.
       const byId = new Map(rows.map(reply=>[reply.id,reply]));
       const kept = new Set(rows.filter(reply=>!reply.removed).map(reply=>reply.id));
@@ -53,9 +60,9 @@ export async function GET(req:NextRequest) {
           parent = byId.get(parent)?.parent_id ?? null;
         }
       }
-      const replies = canModerate ? rows : rows.filter(reply=>kept.has(reply.id)).map(reply=>reply.removed
-        ? {id:reply.id,parent_id:reply.parent_id,removed:true,content:"",username:null,created_at:""}
-        : reply);
+      const replies = rows.filter(reply=>canModerate || kept.has(reply.id)).map(reply=>reply.removed && !canModerate
+        ? {id:reply.id,parent_id:reply.parent_id,removed:true,content:"",username:null,created_at:"",vote_score:0}
+        : {...reply,viewer_vote:votes.get(reply.id) ?? 0});
       const bans = canModerate ? await pages<{username:string}>((a,b)=>db.from("fs_society_bans")
         .select("username").eq("society",thread.channel).order("username").range(a,b)) : [];
       return json({thread,replies,society,bans:bans.map(b=>b.username)});
@@ -135,6 +142,19 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action==="comment-vote") {
+    if (!username) return fail("Log in to vote on comments.",401);
+    if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
+    if (typeof data.thread!=="string" || !data.thread || data.thread.length>100 ||
+        typeof data.reply!=="string" || !data.reply || data.reply.length>100 ||
+        ![-1,0,1].includes(data.value)) return fail("Invalid comment vote.");
+    const {data:voteScore,error} = await db.rpc("fs_set_comment_vote",{
+      thread_key:data.thread,comment_key:data.reply,voter:username,direction:data.value,
+    });
+    if (error?.code==="PT404") return fail("Comment unavailable.",404);
+    if (error) throw error;
+    return json({vote_score:voteScore,viewer_vote:data.value});
+  }
   if (action === "membership") {
     if (!username) return fail("Log in to join societies.",401);
     if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
