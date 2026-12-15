@@ -9,6 +9,7 @@ import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "@/app/components/Account";
 import { api, type Post, type Reply, type Society } from "@/lib/board";
 import { ThreadMedia, ThreadText } from "@/app/components/ThreadMedia";
+import { ReplyEditor, ThreadReplies } from "@/app/components/ThreadReplies";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -23,9 +24,7 @@ function ThreadContent() {
   const [changingLock,setChangingLock] = useState(false);
   const [bans,setBans] = useState<string[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
-  const [newReply, setNewReply] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -41,21 +40,6 @@ function ThreadContent() {
     if(!isLoading && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   },[isLoading]);
 
-  const handlePostReply = async () => {
-    if (!newReply.trim()) return;
-    setIsSubmitting(true);
-
-    try {
-      const data = await api<Reply>("",{action:"reply",thread:threadId,username:account.name,content:newReply});
-      setReplies((prev) => [...prev, data]);
-      setNewReply("");
-    } catch (err) {
-      alert("Could not post reply: " + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   if (isLoading) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-black font-mono text-xs text-[#E4FF00]">
@@ -66,6 +50,7 @@ function ThreadContent() {
 
   if (!thread) return <Link href="/board">Thread unavailable. Return to board</Link>;
 
+  const postingClosed = !society || thread.locked || thread.removed || Boolean(account.name && bans.includes(account.name));
   const isWarden = society?.wardens.some(w=>w.username===account.name);
   async function moderate(field:"locked"|"pinned"|"removed"|"banned",value:boolean, options:{reply?:string;target?:string} = {}) {
     setChangingLock(true);
@@ -124,50 +109,21 @@ function ThreadContent() {
           </div>}
         </motion.article>
 
-        {/* The Replies Feed */}
-        <div className="mb-12 flex flex-col gap-4">
-          <h3 className="text-[10px] font-mono tracking-widest uppercase text-zinc-600 border-b border-white/10 pb-2">
-            {replies.length} REPLIES
-          </h3>
-
-          {replies.map((reply, i) => (
-            <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i,4) * 0.05 }} id={"reply-"+reply.id} key={reply.id} className="border-l-2 border-white/10 pl-6 py-2">
-              <div className="mb-2 flex items-center gap-3 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
-                <Byline author={reply}/>
-                <span>•</span>
-                <span>{new Date(reply.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-              </div>
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-400"><ThreadText text={reply.content}/></p>
-              {isWarden && <div className="mt-2 flex flex-wrap gap-4 text-xs text-[#E4FF00]">
-                {reply.removed && <span className="text-red-300">Removed</span>}
-                <button disabled={changingLock} onClick={()=>moderate("removed",!reply.removed,{reply:reply.id})}>
-                  {reply.removed?"Restore reply":"Remove reply"}
-                </button>
-                {banControl(reply.username)}
-              </div>}
-            </motion.div>
-          ))}
-        </div>
-
-        {/* The Reply Input Terminal */}
-        {!society || thread.locked || thread.removed || (account.name && bans.includes(account.name)) ? <p className="text-sm text-zinc-400">
-          {!society ? "This discussion is archived." : thread.removed ? "This discussion has been removed." : thread.locked ? "A Warden has locked replies." : "Posting is suspended in this society."}
-        </p> : <div className="border border-white/10 bg-black p-6 shadow-2xl">
-          <p className="mb-3 text-xs text-zinc-400">Replying as {account.name ? "@"+account.name : "Anonymous"}</p>
-          <textarea maxLength={10000}
-            rows={3}
-            value={newReply}
-            onChange={(e) => setNewReply(e.target.value)}
-            placeholder="Contribute to the investigation..."
-            className="w-full resize-none bg-white/[0.03] border border-white/10 p-4 text-sm text-white focus:border-[#E4FF00] focus:outline-none focus:shadow-[0_0_10px_rgba(228,255,0,0.1)] transition-all mb-4 font-sans"
-          />
-          <div className="flex justify-end">
-            <button onClick={handlePostReply} disabled={isSubmitting || account.name===undefined || !newReply.trim()} className="bg-[#E4FF00] px-6 py-2 text-[10px] font-bold tracking-widest text-black hover:bg-white hover:shadow-[0_0_15px_rgba(255,255,255,0.3)] transition-all disabled:opacity-50 font-mono">
-              {isSubmitting ? "POSTING..." : "POST REPLY"}
+        <ThreadReplies threadId={threadId} username={account.name} replies={replies}
+          canReply={!postingClosed && account.name!==undefined} canModerate={isWarden}
+          onPosted={reply=>setReplies(current=>[...current,reply])}
+          moderation={reply=><div className="mt-2 flex flex-wrap gap-4 text-xs text-[#E4FF00]">
+            {reply.removed && <span className="text-red-300">Removed</span>}
+            <button disabled={changingLock} onClick={()=>moderate("removed",!reply.removed,{reply:reply.id})}>
+              {reply.removed?"Restore reply":"Remove reply"}
             </button>
-          </div>
-        </div>}
-
+            {banControl(reply.username)}
+          </div>}/>
+        {postingClosed ? <p className="text-sm text-zinc-400">
+          {!society ? "This discussion is archived." : thread.removed ? "This discussion has been removed." :
+            thread.locked ? "A Warden has locked replies." : "Posting is suspended in this society."}
+        </p> : <ReplyEditor threadId={threadId} username={account.name}
+          onPosted={reply=>setReplies(current=>[...current,reply])}/>}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { database, authenticate, directory, findSociety, joinedSocieties, lifetime, pages, revoke, viewer } from "@/lib/database";
-import { societySlug, type Post } from "@/lib/board";
+import { societySlug, type Post, type Reply } from "@/lib/board";
 import { wardenQuestions } from "@/lib/warden-questions";
 import { score } from "@/lib/warden-model.mjs";
 import weights from "@/lib/warden-weights.json";
@@ -39,10 +39,23 @@ export async function GET(req:NextRequest) {
       const username = await viewer(db,tokenFor(req));
       const canModerate = society?.wardens.some(w=>w.username===username) ?? false;
       if (thread.removed && !canModerate) return fail("Thread not found",404);
-      const replies = await pages((a,b)=>{
-        const query = db.from("fs_replies").select("*").eq("thread_id",id).order("created_at").order("id").range(a,b);
-        return canModerate ? query : query.eq("removed",false);
-      });
+      const rows = await pages<Reply>((a,b)=>db.from("fs_replies")
+        .select("id,parent_id,content,created_at,removed,username,legacy_author")
+        .eq("thread_id",id).order("created_at").order("id").range(a,b));
+      // Keep removed ancestors as placeholders only where needed to preserve a visible branch.
+      const byId = new Map(rows.map(reply=>[reply.id,reply]));
+      const kept = new Set(rows.filter(reply=>!reply.removed).map(reply=>reply.id));
+      for (const reply of rows) {
+        if (reply.removed) continue;
+        let parent = reply.parent_id;
+        while (parent && !kept.has(parent)) {
+          kept.add(parent);
+          parent = byId.get(parent)?.parent_id ?? null;
+        }
+      }
+      const replies = canModerate ? rows : rows.filter(reply=>kept.has(reply.id)).map(reply=>reply.removed
+        ? {id:reply.id,parent_id:reply.parent_id,removed:true,content:"",username:null,created_at:""}
+        : reply);
       const bans = canModerate ? await pages<{username:string}>((a,b)=>db.from("fs_society_bans")
         .select("username").eq("society",thread.channel).order("username").range(a,b)) : [];
       return json({thread,replies,society,bans:bans.map(b=>b.username)});
@@ -245,11 +258,14 @@ async function write(req:NextRequest) {
   if (thread.removed) return fail("Thread not found",404);
   if (action==="reply" && valid(data.content,10000)) {
     if (thread.locked) return fail("Replies are locked.",409);
+    const parent = data.parent_id;
+    if (parent!=null && !valid(parent,100)) return fail("Invalid parent comment.");
     const {data:reply,error} = await db.from("fs_replies").insert({
-      id,thread_id:data.thread,content:data.content.trim(),created_at:created,username
+      id,thread_id:data.thread,content:data.content.trim(),created_at:created,username,parent_id:parent ?? null
     }).select().single();
     if (error?.code==="PT409") return fail("Replies are locked.",409);
     if (error?.code==="PT403") return fail("Posting is suspended in this society.",403);
+    if (error?.code==="PT404" || (error?.code==="23503" && parent)) return fail("This comment is unavailable for replies.",404);
     if (error) throw error;
     return json(reply);
   }
