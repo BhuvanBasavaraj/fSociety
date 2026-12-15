@@ -64,14 +64,17 @@ type TreeProps = Pick<EditorProps,"threadId"|"username"|"onPosted"> & {
   canReply:boolean;
   canModerate?:boolean;
   moderation:(reply:Reply)=>ReactNode;
+  onVote:(replyId:string,update:VoteUpdate)=>void;
 };
 
-function CommentVotes({reply,threadId,username}:Pick<EditorProps,"threadId"|"username"> & {reply:Reply}) {
-  const [updated,setUpdated] = useState<{vote_score:number;viewer_vote:CommentVote}>();
+type VoteUpdate = {vote_score:number;viewer_vote:CommentVote};
+type CommentSort = "top" | "newest" | "oldest";
+
+function CommentVotes({reply,threadId,username,onVote}:Pick<EditorProps,"threadId"|"username"> &
+  Pick<TreeProps,"onVote"> & {reply:Reply}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
-  const score = updated?.vote_score ?? reply.vote_score;
-  const vote = updated?.viewer_vote ?? reply.viewer_vote ?? 0;
+  const vote = reply.viewer_vote ?? 0;
   const link = "/login?back="+encodeURIComponent("/thread/"+threadId);
   const buttonStyle = "inline-flex h-8 w-8 items-center justify-center rounded border border-white/15 hover:border-[#E4FF00] hover:text-[#E4FF00] disabled:opacity-60";
 
@@ -80,10 +83,10 @@ function CommentVotes({reply,threadId,username}:Pick<EditorProps,"threadId"|"use
     setBusy(true);
     setError("");
     try {
-      const next = await api<{vote_score:number;viewer_vote:CommentVote}>("",{
+      const next = await api<VoteUpdate>("",{
         action:"comment-vote",thread:threadId,reply:reply.id,username,value:vote===direction?0:direction,
       });
-      setUpdated(next);
+      onVote(reply.id,next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your vote.");
     } finally {
@@ -106,15 +109,16 @@ function CommentVotes({reply,threadId,username}:Pick<EditorProps,"threadId"|"use
   return <div>
     <div role="group" aria-label="Comment votes" className="inline-flex items-center gap-2 text-zinc-400">
       {control(1)}
-      <output aria-label="Vote score" className="min-w-6 text-center font-mono text-sm tabular-nums text-zinc-100">{score}</output>
+      <output aria-label="Vote score" className="min-w-6 text-center font-mono text-sm tabular-nums text-zinc-100">{reply.vote_score}</output>
       {control(-1)}
     </div>
     {error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
   </div>;
 }
 
-export function ThreadReplies({replies,threadId,username,canReply,canModerate,onPosted,moderation}:TreeProps) {
+export function ThreadReplies({replies,threadId,username,canReply,canModerate,onPosted,moderation,onVote}:TreeProps) {
   const [replyingTo,setReplyingTo] = useState<string|null>(null);
+  const [sort,setSort] = useState<CommentSort>("top");
   const byParent = useMemo(()=>{
     const groups = new Map<string|null,Reply[]>();
     const ids = new Set(replies.map(reply=>reply.id));
@@ -124,8 +128,16 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
       children.push(reply);
       groups.set(parent,children);
     }
+    // The API supplies chronological order even for removed placeholders with no public timestamp.
+    for (const siblings of groups.values()) {
+      if (sort==="oldest") continue;
+      siblings.reverse();
+      if (sort==="top") {
+        siblings.sort((first,second)=>(second.removed ? 0 : second.vote_score)-(first.removed ? 0 : first.vote_score));
+      }
+    }
     return groups;
-  },[replies]);
+  },[replies,sort]);
 
   function renderBranch(parent:string|null,depth:number):ReactNode {
     const children = byParent.get(parent);
@@ -141,7 +153,7 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
             {reply.removed && !canModerate ? <em className="text-zinc-400">Comment removed</em> : <ThreadText text={reply.content}/>}
           </p>
           {!reply.removed && <div className="mt-2 flex flex-wrap items-start gap-4">
-            <CommentVotes key={username ?? ""} reply={reply} threadId={threadId} username={username}/>
+            <CommentVotes key={username ?? ""} reply={reply} threadId={threadId} username={username} onVote={onVote}/>
             {canReply && <button type="button" aria-expanded={replyingTo===reply.id}
               className="h-8 text-xs font-semibold text-[#E4FF00] hover:underline"
               onClick={()=>setReplyingTo(current=>current===reply.id?null:reply.id)}>Reply</button>}
@@ -157,9 +169,20 @@ export function ThreadReplies({replies,threadId,username,canReply,canModerate,on
   }
 
   return <section className="mb-12">
-    <h2 className="mb-4 border-b border-white/10 pb-2 font-mono text-xs uppercase tracking-widest text-zinc-400">
-      {replies.filter(reply=>!reply.removed).length} comments
-    </h2>
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+      <h2 className="font-mono text-xs uppercase tracking-widest text-zinc-400">
+        {replies.filter(reply=>!reply.removed).length} comments
+      </h2>
+      <label className="flex items-center gap-2 text-xs text-zinc-400">
+        Sort comments
+        <select value={sort} onChange={event=>setSort(event.target.value as CommentSort)}
+          className="rounded border border-white/15 bg-zinc-950 px-2 py-1.5 text-zinc-100 focus-visible:outline-[#E4FF00]">
+          <option value="top">Top voted</option>
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+        </select>
+      </label>
+    </header>
     {renderBranch(null,0)}
   </section>;
 }
