@@ -62,7 +62,8 @@ function LeftSidebar({societies,joined,signedIn}:{societies:string[];joined:stri
   return (
     <motion.aside initial={{ x: -280, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.8, ease: EASE }} className="hidden w-64 shrink-0 flex-col border-r border-white/10 bg-black lg:flex">
       <Logo />
-      <nav aria-label="Channels" className="flex-1 overflow-y-auto py-6">
+      <nav aria-label="Societies" tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto py-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E4FF00]">
         <NavLink href="/board" label="Home" active={pathname === "/board"} />
         {signedIn && <>
           <div className="my-4 mx-6 border-t border-white/10" />
