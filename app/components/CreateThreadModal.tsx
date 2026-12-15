@@ -4,26 +4,19 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase, writeAsGuest } from "@/lib/supabase";
 
-export interface NewThreadData {
-  id: string;
-  title: string;
-  channel: string;
-  excerpt: string;
-  author: string;
-  body_text?: string;
-  media_url?: string;
-  is_explicit?: boolean;
-}
+import { api, societies, type Post } from "@/lib/board";
 
 interface ModalProps {
+  username:string|null;
+  initialChannel?:string;
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: NewThreadData) => void;
+  onSubmit: (data: Post) => void;
 }
 
-export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalProps) {
+export default function CreateThreadModal({ isOpen, onClose, onSubmit, username, initialChannel }: ModalProps) {
   const [title, setTitle] = useState("");
-  const [channel, setChannel] = useState("tech-leaks");
+  const [channel, setChannel] = useState(initialChannel ?? societies[0]);
   const [excerpt, setExcerpt] = useState("");
   const [bodyText, setBodyText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -37,11 +30,8 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalPr
     }
 
     setIsSubmitting(true);
-    const randomHex = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
-    const generatedId = `${randomHex()}-${randomHex()}`;
-
     try {
-      const author = "Anonymous";
+      const generatedId = crypto.randomUUID();
       let mediaUrl = null;
 
       // 1. If a file is attached, upload it to the Evidence Vault first
@@ -63,33 +53,9 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalPr
         mediaUrl = urlData.publicUrl;
       }
 
-      // 2. Insert all the data into the PostgreSQL Database
-      const { error } = await writeAsGuest(() => supabase.from('threads').insert([
-        {
-          id: generatedId,
-          title: title,
-          channel: channel,
-          excerpt: excerpt,
-          body_text: bodyText,
-          media_url: mediaUrl,
-          is_explicit: isExplicit,
-          author
-        }
-      ]));
-
-      if (error) throw error;
-
-      // 3. Update the UI
-      onSubmit({
-        id: generatedId,
-        title,
-        channel,
-        excerpt,
-        author,
-        body_text: bodyText,
-        media_url: mediaUrl || undefined,
-        is_explicit: isExplicit
-      });
+      const post = await api<Post>("",{action:"thread",username,title,channel,excerpt,
+        body_text:bodyText,media_url:mediaUrl,is_explicit:isExplicit});
+      onSubmit(post);
 
       // Reset form
       setTitle("");
@@ -115,26 +81,23 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalPr
 
             <header className="mb-6 border-b border-white/10 pb-4 flex justify-between items-end">
               <div>
-                <h2 className="text-xl tracking-tight font-sans text-[#E4FF00] font-semibold">Initiate Secure Transmission</h2>
-                <p className="mt-1 text-[10px] text-zinc-500 uppercase tracking-widest">Provide actionable intelligence below.</p>
+                <h2 className="text-xl tracking-tight font-sans text-[#E4FF00] font-semibold">New thread</h2>
+                <p className="mt-1 text-[10px] text-zinc-500 uppercase tracking-widest">Posting as <span className="normal-case">{username ? "@"+username : "Anonymous"}</span></p>
               </div>
             </header>
 
             <div className="flex flex-col gap-5">
 
               {/* Title & Channel Group */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="col-span-2 flex flex-col gap-1.5">
+              <div className="grid sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2 flex flex-col gap-1.5">
                   <label className="text-[10px] text-zinc-500 tracking-[0.2em] uppercase">Transmission Subject</label>
-                  <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-2 text-sm text-white focus:border-[#E4FF00] focus:outline-none transition-all font-sans" placeholder="Subject line..." />
+                  <input maxLength={180} type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-2 text-sm text-white focus:border-[#E4FF00] focus:outline-none transition-all font-sans" placeholder="Subject line..." />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] text-zinc-500 tracking-[0.2em] uppercase">Target Node</label>
+                  <label className="text-[10px] text-zinc-500 tracking-[0.2em] uppercase">Society</label>
                   <select value={channel} onChange={(e) => setChannel(e.target.value)} className="w-full bg-black border border-white/10 px-4 py-2 text-sm text-white focus:border-[#E4FF00] focus:outline-none transition-all font-sans">
-                    <option value="tech-leaks">/s/tech-leaks</option>
-                    <option value="rent-watch">/s/rent-watch</option>
-                    <option value="wage-theft">/s/wage-theft</option>
-                    <option value="the-basement">/s/the-basement</option>
+                    {societies.map(c=><option key={c} value={c}>s/{c}</option>)}
                   </select>
                 </div>
               </div>
@@ -142,13 +105,13 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalPr
               {/* Excerpt (Short Description) */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] text-zinc-500 tracking-[0.2em] uppercase">Brief Summary (Visible on Feed)</label>
-                <textarea rows={2} value={excerpt} onChange={(e) => setExcerpt(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-2 text-sm text-white focus:border-[#E4FF00] focus:outline-none transition-all font-sans resize-none" placeholder="1-2 sentences summarizing the drop..." />
+                <textarea maxLength={2000} rows={2} value={excerpt} onChange={(e) => setExcerpt(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-2 text-sm text-white focus:border-[#E4FF00] focus:outline-none transition-all font-sans resize-none" placeholder="1-2 sentences summarizing the drop..." />
               </div>
 
               {/* Full Body Text */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] text-[#E4FF00] tracking-[0.2em] uppercase">Full Intelligence Report</label>
-                <textarea rows={5} value={bodyText} onChange={(e) => setBodyText(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-3 text-sm text-zinc-300 focus:border-[#E4FF00] focus:outline-none transition-all font-sans resize-y" placeholder="Detail the full situation here. Be precise. Name entities. Provide timelines." />
+                <textarea maxLength={50000} rows={5} value={bodyText} onChange={(e) => setBodyText(e.target.value)} className="w-full bg-white/[0.03] border border-white/10 px-4 py-3 text-sm text-zinc-300 focus:border-[#E4FF00] focus:outline-none transition-all font-sans resize-y" placeholder="Detail the full situation here. Be precise. Name entities. Provide timelines." />
               </div>
 
               {/* Media Upload & Explicit Toggle */}
@@ -170,7 +133,7 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit }: ModalPr
               <footer className="mt-2 flex justify-end gap-4 border-t border-white/10 pt-6">
                 <button type="button" onClick={onClose} disabled={isSubmitting} className="px-4 py-2 text-xs font-bold tracking-widest text-zinc-500 hover:text-white transition-colors">CANCEL</button>
                 <button type="button" onClick={handleSubmit} disabled={isSubmitting} className="bg-[#E4FF00] px-6 py-2 text-xs font-bold tracking-widest text-black hover:bg-white transition-all duration-300 disabled:opacity-50">
-                  {isSubmitting ? "UPLOADING & ENCRYPTING..." : "TRANSMIT"}
+                  {isSubmitting ? "POSTING..." : "TRANSMIT"}
                 </button>
               </footer>
             </div>

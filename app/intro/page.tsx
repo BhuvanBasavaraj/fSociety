@@ -24,7 +24,7 @@ type BootLine = { text: string; tone: "accent" | "dim" };
 const BOOT_LINES: BootLine[] = [
   { text: "fSociety", tone: "accent" },
   { text: "Public discussion board", tone: "dim" },
-  { text: "Post and reply as Anonymous.", tone: "dim" },
+  { text: "Join a society as a guest or with a username.", tone: "dim" },
 ];
 
 /** Blinking block cursor. */
