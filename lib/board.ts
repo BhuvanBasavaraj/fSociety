@@ -12,6 +12,7 @@ export type CommentVote = -1 | 0 | 1;
 export type Reply = Author & {
   id:string; content:string; created_at:string; removed:boolean; parent_id:string | null;
   vote_score:number; viewer_vote?:CommentVote;
+  edited_at?:string|null; deleted_at?:string|null;
 };
 
 export async function api<T>(query = "", body?: object): Promise<T> {

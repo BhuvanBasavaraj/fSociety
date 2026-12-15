@@ -99,7 +99,7 @@ export async function historyFor(name:string) {
       .order("created_at",{ascending:false}).order("id").range(a,b));
   const read = (mine:boolean)=>pages<Reply & {thread_id:string;post:Pick<Post,"channel"|"title"|"username">}>((a,b)=>
     db.from("fs_replies").select("*,post:fs_threads!inner(title,channel,username)")
-      .eq("removed",false).eq("post.removed",false)
+      .eq("removed",false).is("deleted_at",null).eq("post.removed",false)
       .eq(mine?"username":"post.username",name).order("created_at",{ascending:false}).order("id").range(a,b));
   const [own,received] = await Promise.all([read(true),read(false)]);
   const comments:Comment[] = [...own,...received.filter(c=>c.username!==name)].map(({post,...c})=>({

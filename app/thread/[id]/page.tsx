@@ -113,6 +113,7 @@ function ThreadContent() {
           canReply={!postingClosed && account.name!==undefined} canModerate={isWarden}
           onPosted={reply=>setReplies(current=>[...current,reply])}
           onVote={(id,vote)=>setReplies(current=>current.map(reply=>reply.id===id ? {...reply,...vote} : reply))}
+          onChanged={(id,update)=>setReplies(current=>current.map(reply=>reply.id===id ? {...reply,...update} : reply))}
           moderation={reply=><div className="mt-2 flex flex-wrap gap-4 text-xs text-[#E4FF00]">
             {reply.removed && <span className="text-red-300">Removed</span>}
             <button disabled={changingLock} onClick={()=>moderate("removed",!reply.removed,{reply:reply.id})}>

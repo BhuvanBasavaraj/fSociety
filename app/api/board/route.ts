@@ -41,27 +41,28 @@ export async function GET(req:NextRequest) {
       if (thread.removed && !canModerate) return fail("Thread not found",404);
       const [rows, viewerVotes] = await Promise.all([
         pages<Reply>((a,b)=>db.from("fs_replies")
-          .select("id,parent_id,content,created_at,removed,username,legacy_author,vote_score")
+          .select("id,parent_id,content,created_at,removed,username,legacy_author,vote_score,edited_at,deleted_at")
           .eq("thread_id",id).order("created_at").order("id").range(a,b)),
         username ? pages<{reply_id:string;value:CommentVote}>((a,b)=>db.from("fs_comment_votes")
           .select("reply_id,value,reply:fs_replies!inner(thread_id,removed)")
-          .eq("username",username).eq("reply.thread_id",id).eq("reply.removed",false)
+          .eq("username",username).eq("reply.thread_id",id).eq("reply.removed",false).is("reply.deleted_at",null)
           .order("reply_id").range(a,b)) : [],
       ]);
       const votes = new Map(viewerVotes.map(vote=>[vote.reply_id,vote.value]));
       // Keep removed ancestors as placeholders only where needed to preserve a visible branch.
       const byId = new Map(rows.map(reply=>[reply.id,reply]));
-      const kept = new Set(rows.filter(reply=>!reply.removed).map(reply=>reply.id));
+      const visible = (reply:Reply)=>!reply.deleted_at && (canModerate || !reply.removed);
+      const kept = new Set(rows.filter(visible).map(reply=>reply.id));
       for (const reply of rows) {
-        if (reply.removed) continue;
+        if (!visible(reply)) continue;
         let parent = reply.parent_id;
         while (parent && !kept.has(parent)) {
           kept.add(parent);
           parent = byId.get(parent)?.parent_id ?? null;
         }
       }
-      const replies = rows.filter(reply=>canModerate || kept.has(reply.id)).map(reply=>reply.removed && !canModerate
-        ? {id:reply.id,parent_id:reply.parent_id,removed:true,content:"",username:null,created_at:"",vote_score:0}
+      const replies = rows.filter(reply=>kept.has(reply.id)).map(reply=>!visible(reply)
+        ? {id:reply.id,parent_id:reply.parent_id,removed:reply.removed,deleted_at:reply.deleted_at,content:"",username:null,created_at:"",vote_score:0}
         : {...reply,viewer_vote:votes.get(reply.id) ?? 0});
       const bans = canModerate ? await pages<{username:string}>((a,b)=>db.from("fs_society_bans")
         .select("username").eq("society",thread.channel).order("username").range(a,b)) : [];
@@ -83,7 +84,7 @@ export async function GET(req:NextRequest) {
     const readPosts = (slugs:string[]|null)=>pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
         .select("id,channel,title,excerpt,is_explicit,media_url,media_urls,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
-        .eq("removed",removed).eq("fs_replies.removed",false)
+        .eq("removed",removed).eq("fs_replies.removed",false).is("fs_replies.deleted_at",null)
         .order("created_at",{ascending:false}).order("id").range(a,b);
       if (channel) return query.eq("channel",channel);
       return slugs ? query.in("channel",slugs) : query;
@@ -142,6 +143,23 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action==="edit-comment" || action==="delete-comment") {
+    if (!username) return fail("Log in to manage your comments.",401);
+    if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
+    if (typeof data.thread!=="string" || !data.thread || data.thread.length>100 ||
+        typeof data.reply!=="string" || !data.reply || data.reply.length>100) return fail("Invalid comment.");
+    const editing = action==="edit-comment";
+    const content = typeof data.content==="string" ? data.content.trim() : "";
+    if (editing && (!content || content.length>10000)) return fail("Write a comment of 1–10,000 characters.");
+    const now = new Date().toISOString();
+    const update = editing ? {content,edited_at:now} : {content:"",deleted_at:now,edited_at:null};
+    let query = db.from("fs_replies").update(update).eq("thread_id",data.thread)
+      .eq("id",data.reply).eq("username",username).is("deleted_at",null);
+    if (editing) query = query.eq("removed",false);
+    const {data:changed} = await query.select("id,content,edited_at,deleted_at").maybeSingle().throwOnError();
+    if (!changed) return fail("Comment unavailable or it does not belong to you.",404);
+    return json(changed);
+  }
   if (action==="comment-vote") {
     if (!username) return fail("Log in to vote on comments.",401);
     if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
@@ -267,7 +285,7 @@ async function write(req:NextRequest) {
     } else if (data.reply!==undefined) {
       if (field!=="removed" || !valid(data.reply,100)) return fail("Invalid reply action.");
       const {data:reply} = await db.from("fs_replies").update({removed:value})
-        .eq("thread_id",thread.id).eq("id",data.reply).select("id").maybeSingle().throwOnError();
+        .eq("thread_id",thread.id).eq("id",data.reply).is("deleted_at",null).select("id").maybeSingle().throwOnError();
       if (!reply) return fail("Reply not found.",404);
     } else {
       if (field!=="locked" && field!=="pinned" && field!=="removed") return fail("Invalid thread action.");
