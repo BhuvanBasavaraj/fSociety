@@ -5,6 +5,7 @@ import { societySlug, type Post } from "@/lib/board";
 import { wardenQuestions } from "@/lib/warden-questions";
 import { score } from "@/lib/warden-model.mjs";
 import weights from "@/lib/warden-weights.json";
+import { attachmentLimit, storageAttachment } from "@/lib/thread-media";
 
 const cookie = "fs_session";
 const fail = (error:string, status=400) => NextResponse.json({error},{status});
@@ -192,12 +193,17 @@ async function write(req:NextRequest) {
   const id = randomBytes(8).toString("hex");
   const valid = (s:unknown,max:number) => typeof s==="string" && s.trim().length>0 && s.length<=max;
   if (action==="thread") {
-    const {channel,title,excerpt,body_text,media_url,is_explicit} = data;
+    const {channel,title,excerpt,body_text,media_url,media_urls,is_explicit} = data;
     if (!valid(channel,32) || !await findSociety(channel) || !valid(title,180) || !valid(excerpt,2000) ||
       typeof body_text!=="string" || body_text.length>50000) return fail("Check the society, title and text lengths.");
     if (media_url && (typeof media_url!=="string" || !media_url.startsWith(process.env.NEXT_PUBLIC_SUPABASE_URL+"/storage/v1/object/public/evidence-vault/"))) return fail("Invalid attachment");
+    const attachments = media_urls ?? [];
+    if (!Array.isArray(attachments) || attachments.length>attachmentLimit ||
+        !attachments.every(url=>typeof url==="string" && storageAttachment(url))) return fail("Invalid attachments.");
+    const uniqueAttachments = [...new Set<string>(attachments)];
     const {data:post,error} = await db.from("fs_threads").insert({
-      id,channel,title:title.trim(),excerpt:excerpt.trim(),body_text,media_url:media_url||null,
+      id,channel,title:title.trim(),excerpt:excerpt.trim(),body_text,media_url:uniqueAttachments[0] ?? media_url ?? null,
+      ...(uniqueAttachments.length>1 && {media_urls:uniqueAttachments}),
       is_explicit:!!is_explicit,created_at:created,username
     }).select().single();
     if (error?.code==="PT403") return fail("Posting is suspended in this society.",403);

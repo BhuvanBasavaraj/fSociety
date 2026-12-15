@@ -5,7 +5,7 @@ export function societySlug(input:string) {
 export type Author = {username: string | null; legacy_author?: string | null};
 export type Post = Author & {
   id:string; title:string; channel:string; excerpt:string; body_text:string;
-  media_url:string | null; created_at:string; is_explicit:boolean;
+  media_url:string | null; media_urls?:string[]; created_at:string; is_explicit:boolean;
   signal:number; noise:number; replies:number; locked:boolean; pinned:boolean; removed:boolean;
 };
 export type Reply = Author & {id:string; content:string; created_at:string; removed:boolean};

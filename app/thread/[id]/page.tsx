@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "@/app/components/Account";
 import { api, type Post, type Reply, type Society } from "@/lib/board";
+import { ThreadMedia, ThreadText } from "@/app/components/ThreadMedia";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -109,9 +110,10 @@ function ThreadContent() {
           </header>
           <h1 className="mb-6 text-2xl font-bold tracking-tight text-white">{thread.title}</h1>
           {thread.removed && <p className="mb-3 text-sm text-red-300">Removed from the society feed.</p>}
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400">{thread.excerpt}</p>
-          {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words">{thread.body_text}</p>}
-          {thread.media_url?.startsWith("https://") && <a className="mt-4 inline-block text-[#E4FF00]" href={thread.media_url} rel="noopener noreferrer" target="_blank">Open attachment ↗</a>}
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400"><ThreadText text={thread.excerpt}/></p>
+          {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words"><ThreadText text={thread.body_text}/></p>}
+          <ThreadMedia key={thread.id} attachments={[...(thread.media_urls ?? []), ...(thread.media_url ? [thread.media_url] : [])]}
+            explicit={thread.is_explicit}/>
           <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
             <span>BY: <Byline author={thread}/></span>
           </footer>
@@ -136,7 +138,7 @@ function ThreadContent() {
                 <span>•</span>
                 <span>{new Date(reply.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
               </div>
-              <p className="text-sm leading-relaxed text-zinc-400">{reply.content}</p>
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-400"><ThreadText text={reply.content}/></p>
               {isWarden && <div className="mt-2 flex flex-wrap gap-4 text-xs text-[#E4FF00]">
                 {reply.removed && <span className="text-red-300">Removed</span>}
                 <button disabled={changingLock} onClick={()=>moderate("removed",!reply.removed,{reply:reply.id})}>
