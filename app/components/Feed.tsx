@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { IBM_Plex_Mono, Inter } from "next/font/google";
@@ -10,6 +10,7 @@ import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "../components/Account";
 import { api, type Society, type Post } from "@/lib/board";
 import { CreateSociety, Wardens } from "./SocietyControls";
+import { SocietySearch } from "./SocietySearch";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -163,7 +164,9 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [feed,setFeed] = useState<{key:string;threads:Post[];error?:string}>();
   const [memberships,setMemberships] = useState<{username:string;slugs:string[];error?:string}>();
-  const [savingMembership,setSavingMembership] = useState(false);
+  const [savingMembership,setSavingMembership] = useState<string>();
+  const membershipInFlight = useRef(false);
+  const [homeRevision,setHomeRevision] = useState(0);
   const [membershipError,setMembershipError] = useState("");
   const [showRemoved,setShowRemoved] = useState(false);
   const isWarden = society?.wardens.some(w=>w.username===account.name) ?? false;
@@ -172,7 +175,7 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
   const currentMemberships = username && memberships?.username===username ? memberships : undefined;
   const joined = currentMemberships?.slugs ?? [];
   const query = channel ? "?channel="+encodeURIComponent(channel)+(removed?"&removed=1":"") : username ? "?home=1" : "";
-  const key = query + "|" + (username ?? "");
+  const key = query + "|" + (username ?? "") + "|" + (channel ? 0 : homeRevision);
   const currentFeed = feed?.key===key ? feed : undefined;
   const status = currentFeed ? currentFeed.error ?? "" : "Loading threads…";
 
@@ -198,23 +201,26 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
     return ()=>{active=false};
   },[channel,key,query,username]);
 
-  async function changeMembership() {
-    if (!username || !channel || !currentMemberships || savingMembership) return;
-    setSavingMembership(true);
+  async function changeMembership(slug: string) {
+    if (!username || !currentMemberships || currentMemberships.error || membershipInFlight.current) return;
+    membershipInFlight.current = true;
+    setSavingMembership(slug);
     setMembershipError("");
-    const join = !joined.includes(channel);
+    const join = !joined.includes(slug);
     try {
-      await api("",{action:"membership",username,society:channel,joined:join});
+      await api("",{action:"membership",username,society:slug,joined:join});
       setMemberships(current=>{
         if (current?.username!==username) return current;
-        const slugs = current.slugs.filter(slug=>slug!==channel);
-        if (join) slugs.push(channel);
+        const slugs = current.slugs.filter(currentSlug=>currentSlug!==slug);
+        if (join) slugs.push(slug);
         return {username,slugs:slugs.sort()};
       });
+      setHomeRevision(revision=>revision+1);
     } catch(error) {
       setMembershipError(error instanceof Error ? error.message : "Could not update your membership.");
     } finally {
-      setSavingMembership(false);
+      membershipInFlight.current = false;
+      setSavingMembership(undefined);
     }
   }
 
@@ -237,6 +243,9 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
                 <Account {...account}/>
               </div>
             </div>
+            <SocietySearch societies={societies} username={username} joined={joined} pending={savingMembership}
+              canChange={Boolean(currentMemberships && !currentMemberships.error)} onToggle={changeMembership}/>
+            {(membershipError || currentMemberships?.error) && <p role="alert" className="mb-4 text-sm text-red-300">{membershipError || currentMemberships?.error}</p>}
             <nav aria-label="Societies" className="py-3 text-sm text-zinc-400 lg:hidden">
               <div className="flex gap-4 overflow-x-auto whitespace-nowrap pb-2">
                 <Link href="/board">Home</Link>
@@ -258,10 +267,10 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
               </div>
 
               <div className="flex flex-wrap items-center gap-4">
-                {channel && (username ? <button onClick={changeMembership}
-                  disabled={savingMembership || !currentMemberships || Boolean(currentMemberships.error)}
+                {channel && (username ? <button onClick={()=>changeMembership(channel)}
+                  disabled={Boolean(savingMembership) || !currentMemberships || Boolean(currentMemberships.error)}
                   className="border border-[#E4FF00]/50 px-3 py-2 text-xs font-semibold text-[#E4FF00] disabled:opacity-50">
-                  {savingMembership?"Saving…":joined.includes(channel)?"Leave society":"Join society"}
+                  {savingMembership===channel?"Saving…":joined.includes(channel)?"Leave society":"Join society"}
                 </button> : username===null && <Link href={"/login?back="+encodeURIComponent("/s/"+channel)}
                   className="border border-[#E4FF00]/50 px-3 py-2 text-xs font-semibold text-[#E4FF00]">Join society</Link>)}
                 <div role="tablist" aria-label="Sort threads" className="flex gap-2 font-mono">
@@ -282,7 +291,6 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
               </div>
             </div>
 
-            {(membershipError || currentMemberships?.error) && <p role="alert" className="mb-4 text-sm text-red-300">{membershipError || currentMemberships?.error}</p>}
             {society && <Wardens society={society} username={account.name}/>}
             {isWarden && <button aria-pressed={removed} className="mb-5 text-sm text-[#E4FF00] underline"
               onClick={()=>setShowRemoved(!removed)}>
