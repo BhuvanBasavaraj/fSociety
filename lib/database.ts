@@ -1,7 +1,7 @@
 import "server-only";
 import {createClient} from "@supabase/supabase-js";
 import {createHash,randomBytes,scrypt,timingSafeEqual} from "node:crypto";
-import type {Post,Reply} from "./board";
+import type {Post,Reply,Society} from "./board";
 
 function createDatabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -19,6 +19,17 @@ export function database() {
 }
 
 type DB = ReturnType<typeof database>;
+
+export async function directory() {
+  return pages<Society>((from,to)=>database().from("fs_societies")
+    .select("slug,wardens:fs_wardens(username)").order("slug").range(from,to));
+}
+
+export async function findSociety(slug:string) {
+  const {data} = await database().from("fs_societies")
+    .select("slug,wardens:fs_wardens(username)").eq("slug",slug).maybeSingle().throwOnError();
+  return data as Society | null;
+}
 const digest = (token:string) => createHash("sha256").update(token).digest("hex");
 export const lifetime = 30*86400;
 

@@ -7,7 +7,7 @@ import { IBM_Plex_Mono, Inter } from "next/font/google";
 import { motion } from "framer-motion";
 import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "@/app/components/Account";
-import { api, type Post, type Reply } from "@/lib/board";
+import { api, type Post, type Reply, type Society } from "@/lib/board";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -18,6 +18,8 @@ function ThreadContent() {
   const account = useAccount();
 
   const [thread, setThread] = useState<Post | null>(null);
+  const [society,setSociety] = useState<Society|null>(null);
+  const [changingLock,setChangingLock] = useState(false);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [newReply, setNewReply] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -25,9 +27,9 @@ function ThreadContent() {
 
   useEffect(() => {
     let active = true;
-    api<{thread:Post;replies:Reply[]}>("?thread="+encodeURIComponent(threadId))
+    api<{thread:Post;replies:Reply[];society:Society|null}>("?thread="+encodeURIComponent(threadId))
       .then(data=>{
-        if(active){setThread(data.thread);setReplies(data.replies)}
+        if(active){setThread(data.thread);setReplies(data.replies);setSociety(data.society)}
       }).catch(()=>{if(active)setThread(null)})
       .finally(()=>{if(active)setIsLoading(false)});
     return ()=>{active=false};
@@ -62,6 +64,19 @@ function ThreadContent() {
 
   if (!thread) return <Link href="/board">Thread unavailable. Return to board</Link>;
 
+  const isWarden = society?.wardens.some(w=>w.username===account.name);
+  async function changeLock(locked:boolean) {
+    setChangingLock(true);
+    try {
+      await api("",{action:"lock",thread:threadId,locked,username:account.name});
+      setThread(current=>current && {...current,locked});
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not update thread.");
+    } finally {
+      setChangingLock(false);
+    }
+  }
+
   return (
     <div className={`${mono.variable} ${sans.variable} min-h-screen bg-black text-zinc-300 font-sans selection:bg-[#E4FF00] selection:text-black`}>
       <div className="mx-auto max-w-3xl px-6 py-12">
@@ -74,7 +89,7 @@ function ThreadContent() {
         {/* The Original Post */}
         <motion.article initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-12 border border-white/10 bg-white/[0.02] p-8">
           <header className="mb-6 flex items-center justify-between border-b border-white/10 pb-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
-            <Link className="normal-case hover:text-white" href={"/s/"+thread.channel}>s/{thread.channel}</Link>
+            {society ? <Link className="normal-case hover:text-white" href={"/s/"+thread.channel}>s/{thread.channel}</Link> : <span>Archived</span>}
             <span>THREAD #{thread.id}</span>
           </header>
           <h1 className="mb-6 text-2xl font-bold tracking-tight text-white">{thread.title}</h1>
@@ -83,6 +98,9 @@ function ThreadContent() {
           {thread.media_url?.startsWith("https://") && <a className="mt-4 inline-block text-[#E4FF00]" href={thread.media_url} rel="noopener noreferrer" target="_blank">Open attachment ↗</a>}
           <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
             <span>BY: <Byline author={thread}/></span>
+            {isWarden && <button disabled={changingLock} className="ml-auto text-xs text-[#E4FF00]" onClick={()=>changeLock(!thread.locked)}>
+              {thread.locked ? "Reopen replies" : "Lock replies"}
+            </button>}
           </footer>
         </motion.article>
 
@@ -105,7 +123,9 @@ function ThreadContent() {
         </div>
 
         {/* The Reply Input Terminal */}
-        <div className="border border-white/10 bg-black p-6 shadow-2xl">
+        {!society || thread.locked ? <p className="text-sm text-zinc-400">
+          {society ? "A Warden has locked replies." : "This discussion is archived."}
+        </p> : <div className="border border-white/10 bg-black p-6 shadow-2xl">
           <p className="mb-3 text-xs text-zinc-400">Replying as {account.name ? "@"+account.name : "Anonymous"}</p>
           <textarea maxLength={10000}
             rows={3}
@@ -119,7 +139,7 @@ function ThreadContent() {
               {isSubmitting ? "POSTING..." : "POST REPLY"}
             </button>
           </div>
-        </div>
+        </div>}
 
       </div>
     </div>

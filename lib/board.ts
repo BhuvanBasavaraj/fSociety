@@ -1,9 +1,12 @@
-export const societies = ["bengaluru","tech-leaks","rent-watch","wage-theft","supply-chain","open-source-intel","the-basement"];
+export type Society = { slug: string; wardens: { username: string }[] };
+export function societySlug(input:string) {
+  return input.trim().toLowerCase().replace(/^s\//, "").replace(/\s+/g, "-");
+}
 export type Author = {username: string | null; legacy_author?: string | null};
 export type Post = Author & {
   id:string; title:string; channel:string; excerpt:string; body_text:string;
   media_url:string | null; created_at:string; is_explicit:boolean;
-  signal:number; noise:number; replies:number;
+  signal:number; noise:number; replies:number; locked:boolean;
 };
 export type Reply = Author & {id:string; content:string; created_at:string};
 

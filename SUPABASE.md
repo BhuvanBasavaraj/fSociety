@@ -1,6 +1,6 @@
 # fSociety storage
 
-1. Run [board.sql](supabase/board.sql) in the Supabase SQL Editor for your project. The migration preserves the original tables and copies compatible threads and replies. A new evidence-vault bucket is public. Existing bucket settings stay unchanged.
+1. Run [board.sql](supabase/board.sql) and then [societies.sql](supabase/societies.sql) in the Supabase SQL Editor. The migrations preserve previous discussions and create the city directory and Warden roles. A new evidence-vault bucket is public. Existing bucket settings stay unchanged.
 2. In the project root, set NEXT_PUBLIC_SUPABASE_URL to the HTTPS project URL and SUPABASE_SERVICE_ROLE_KEY to the server secret or service role key in .env.local. Keep this key out of client code, commits and chat. The board no longer uses the public anonymous key.
 3. Restart Next.js after changing credentials. Use /login for sign-in and /login?mode=register to create a username. The home page remains open to guests.
 

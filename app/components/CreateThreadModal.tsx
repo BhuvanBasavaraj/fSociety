@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
-import { api, societies, type Post } from "@/lib/board";
+import { api, type Post } from "@/lib/board";
 
 interface ModalProps {
+  societies:string[];
   username:string|null;
   initialChannel?:string;
   isOpen: boolean;
@@ -13,7 +14,7 @@ interface ModalProps {
   onSubmit: (data: Post) => void;
 }
 
-export default function CreateThreadModal({ isOpen, onClose, onSubmit, username, initialChannel }: ModalProps) {
+export default function CreateThreadModal({ isOpen, onClose, onSubmit, username, initialChannel, societies }: ModalProps) {
   const [title, setTitle] = useState("");
   const [channel, setChannel] = useState(initialChannel ?? societies[0]);
   const [excerpt, setExcerpt] = useState("");

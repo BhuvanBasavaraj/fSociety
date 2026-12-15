@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
-import { database, authenticate, lifetime, pages, revoke, viewer } from "@/lib/database";
-import { societies } from "@/lib/board";
+import { database, authenticate, directory, findSociety, lifetime, pages, revoke, viewer } from "@/lib/database";
+import { societySlug, type Post } from "@/lib/board";
 
 const cookie = "fs_session";
 const fail = (error:string, status=400) => NextResponse.json({error},{status});
@@ -21,16 +21,19 @@ export async function GET(req:NextRequest) {
       if (!thread) return fail("Thread not found",404);
       const replies = await pages((a,b)=>db.from("fs_replies").select("*").eq("thread_id",id)
         .order("created_at").order("id").range(a,b));
-      return json({thread,replies});
+      const society = await findSociety(thread.channel);
+      return json({thread,replies,society});
     }
     const channel = params.get("channel");
-    const posts = await pages<{fs_replies:{count:number}[]}>((a,b)=>{
+    const active = new Set((await directory()).map(s=>s.slug));
+    if (channel && !active.has(channel)) return fail("Society not found",404);
+    const posts = await pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
-        .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,fs_replies(count)")
+        .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,locked,fs_replies(count)")
         .order("created_at",{ascending:false}).order("id").range(a,b);
       return channel ? query.eq("channel",channel) : query;
     });
-    return json(posts.map(({fs_replies,...post})=>({...post,replies:fs_replies[0]?.count ?? 0})));
+    return json(posts.filter(post=>active.has(post.channel)).map(({fs_replies,...post})=>({...post,replies:fs_replies[0]?.count ?? 0})));
   } catch { return unavailable(); }
 }
 
@@ -76,13 +79,27 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action === "society") {
+    if (!username) return fail("Log in to create a society.",401);
+    if (data.username!==username) return fail("Your session changed. Refresh before creating a society.",409);
+    const slug = typeof data.name === "string" ? societySlug(data.name) : "";
+    if (slug.length < 3 || slug.length > 32 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug))
+      return fail("Use 3–32 letters, digits or single hyphens.");
+    // Keep retired discussions separate from newly founded societies.
+    const {data:existing} = await db.from("fs_threads").select("id").eq("channel",slug).limit(1).throwOnError();
+    if (existing.length) return fail("That society name is reserved.",409);
+    const {error} = await db.from("fs_societies").insert({slug,founder:username});
+    if (error?.code === "23505") return fail("That society already exists.",409);
+    if (error) throw error;
+    return json(slug);
+  }
   if (action !== "vote" && data.username !== username) return fail("Your session changed. Refresh before posting.",409);
   const created = new Date().toISOString();
   const id = randomBytes(8).toString("hex");
   const valid = (s:unknown,max:number) => typeof s==="string" && s.trim().length>0 && s.length<=max;
   if (action==="thread") {
     const {channel,title,excerpt,body_text,media_url,is_explicit} = data;
-    if (!societies.includes(channel) || !valid(title,180) || !valid(excerpt,2000) ||
+    if (!valid(channel,32) || !await findSociety(channel) || !valid(title,180) || !valid(excerpt,2000) ||
       typeof body_text!=="string" || body_text.length>50000) return fail("Check the society, title and text lengths.");
     if (media_url && (typeof media_url!=="string" || !media_url.startsWith(process.env.NEXT_PUBLIC_SUPABASE_URL+"/storage/v1/object/public/evidence-vault/"))) return fail("Invalid attachment");
     const {data:post} = await db.from("fs_threads").insert({
@@ -92,12 +109,22 @@ async function write(req:NextRequest) {
     return json({...post,replies:0});
   }
   if (!valid(data.thread,100)) return fail("Invalid thread");
-  const {data:thread} = await db.from("fs_threads").select("id").eq("id",data.thread).maybeSingle().throwOnError();
+  const {data:thread} = await db.from("fs_threads").select("id,channel,locked").eq("id",data.thread).maybeSingle().throwOnError();
   if (!thread) return fail("Thread not found",404);
+  const society = await findSociety(thread.channel);
+  if (!society) return fail("This discussion is archived.",409);
+  if (action==="lock" && typeof data.locked==="boolean") {
+    if (!username || !society.wardens.some(w=>w.username===username)) return fail("Warden access required.",403);
+    await db.from("fs_threads").update({locked:data.locked}).eq("id",thread.id).throwOnError();
+    return json(data.locked);
+  }
   if (action==="reply" && valid(data.content,10000)) {
-    const {data:reply} = await db.from("fs_replies").insert({
+    if (thread.locked) return fail("Replies are locked.",409);
+    const {data:reply,error} = await db.from("fs_replies").insert({
       id,thread_id:data.thread,content:data.content.trim(),created_at:created,username
-    }).select().single().throwOnError();
+    }).select().single();
+    if (error?.code==="PT409") return fail("Replies are locked.",409);
+    if (error) throw error;
     return json(reply);
   }
   if (action==="vote" && (data.type==="signal" || data.type==="noise")) {

@@ -8,7 +8,8 @@ import { motion, MotionConfig, type Variants } from "framer-motion";
 import CreateThreadModal from "../components/CreateThreadModal";
 import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "../components/Account";
-import { api, societies, type Post } from "@/lib/board";
+import { api, type Society, type Post } from "@/lib/board";
+import { CreateSociety, Wardens } from "./SocietyControls";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -54,7 +55,7 @@ function NavLink({ href, label, live, active }: { href: string; label: string; l
   );
 }
 
-function LeftSidebar() {
+function LeftSidebar({societies}:{societies:string[]}) {
   const pathname = usePathname();
   return (
     <motion.aside initial={{ x: -280, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.8, ease: EASE }} className="hidden w-64 shrink-0 flex-col border-r border-white/10 bg-black lg:flex">
@@ -114,7 +115,7 @@ function ThreadCard({ t }: { t: Post }) {
         )}
 
        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
-          <span>THREAD <span className="text-zinc-400">#{t.id}</span></span>
+          <span>THREAD <span className="text-zinc-400">#{t.id}</span>{t.locked && " · LOCKED"}</span>
           <span className="flex items-center gap-3">
             <Link className="relative z-10 normal-case hover:text-white" href={"/s/"+t.channel}>s/{t.channel}</Link>
             {/* THE NEW EXPLICIT TAG */}
@@ -147,7 +148,9 @@ function ThreadCard({ t }: { t: Post }) {
   );
 }
 
-export function Feed({channel}:{channel?:string}) {
+export function Feed({channel,directory}:{channel?:string;directory:Society[]}) {
+  const societies = directory.map(s=>s.slug);
+  const society = directory.find(s=>s.slug===channel);
   const account = useAccount();
   const router = useRouter();
   const [sort, setSort] = useState<SortKey>("new");
@@ -169,13 +172,13 @@ export function Feed({channel}:{channel?:string}) {
   return (
     <MotionConfig reducedMotion="user">
       <div className={`${mono.variable} ${sans.variable} flex h-screen overflow-hidden text-zinc-300 bg-black selection:bg-[#E4FF00] selection:text-black`}>
-        <LeftSidebar />
+        <LeftSidebar societies={societies} />
 
         <main className="relative min-w-0 flex-1 overflow-y-auto [scrollbar-width:none]">
           <div className="relative z-10 mx-auto max-w-4xl px-6 pb-16 pt-8">
 
             <div className="flex flex-wrap items-center justify-between gap-4 pb-3">
-              <span className="font-mono text-xs text-zinc-400">{account.name ? "Signed in" : "Browsing as a guest"}</span>
+              <CreateSociety username={account.name}/>
               <Account {...account}/>
             </div>
             <nav className="flex gap-4 overflow-x-auto py-3 text-xs text-zinc-400 whitespace-nowrap lg:hidden">
@@ -209,6 +212,7 @@ export function Feed({channel}:{channel?:string}) {
               </div>
             </div>
 
+            {society && <Wardens society={society}/>}
             {!status && !threads.length && <p className="py-10 text-center text-zinc-400">No threads yet. Start the first discussion.</p>}
             <motion.div variants={feedVariants} initial="hidden" animate="show" className="flex flex-col gap-5">
                 {sortedThreads.map((t) => (
@@ -219,7 +223,7 @@ export function Feed({channel}:{channel?:string}) {
           </div>
         </main>
 
-        {isModalOpen && <CreateThreadModal isOpen username={account.name ?? null} initialChannel={channel}
+        {isModalOpen && <CreateThreadModal isOpen societies={societies} username={account.name ?? null} initialChannel={channel}
           onClose={()=>setIsModalOpen(false)} onSubmit={post=>{
             if (!channel || post.channel===channel) setThreads(prev=>[post,...prev]);
             else router.push("/thread/"+post.id);
