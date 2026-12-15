@@ -22,12 +22,12 @@ type DB = ReturnType<typeof database>;
 
 export async function directory() {
   return pages<Society>((from,to)=>database().from("fs_societies")
-    .select("slug,wardens:fs_wardens(username)").order("slug").range(from,to));
+    .select("slug,founder,wardens:fs_wardens(username)").order("slug").range(from,to));
 }
 
 export async function findSociety(slug:string) {
   const {data} = await database().from("fs_societies")
-    .select("slug,wardens:fs_wardens(username)").eq("slug",slug).maybeSingle().throwOnError();
+    .select("slug,founder,wardens:fs_wardens(username)").eq("slug",slug).maybeSingle().throwOnError();
   return data as Society | null;
 }
 const digest = (token:string) => createHash("sha256").update(token).digest("hex");

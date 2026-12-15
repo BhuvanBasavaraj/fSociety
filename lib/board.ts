@@ -1,4 +1,4 @@
-export type Society = { slug: string; wardens: { username: string }[] };
+export type Society = { slug: string; founder: string | null; wardens: { username: string }[] };
 export function societySlug(input:string) {
   return input.trim().toLowerCase().replace(/^s\//, "").replace(/\s+/g, "-");
 }

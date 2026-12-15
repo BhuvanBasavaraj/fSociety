@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { database, authenticate, directory, findSociety, lifetime, pages, revoke, viewer } from "@/lib/database";
 import { societySlug, type Post } from "@/lib/board";
+import { wardenQuestions } from "@/lib/warden-questions";
+import { score } from "@/lib/warden-model.mjs";
+import weights from "@/lib/warden-weights.json";
 
 const cookie = "fs_session";
 const fail = (error:string, status=400) => NextResponse.json({error},{status});
@@ -15,6 +18,14 @@ export async function GET(req:NextRequest) {
     const db = database();
     const params = req.nextUrl.searchParams;
     if (params.has("session")) return json(await viewer(db,tokenFor(req)));
+    const application = params.get("warden");
+    if (application) {
+      const username = await viewer(db,tokenFor(req));
+      if (!username) return fail("Log in to view your application.",401);
+      const {data} = await db.from("fs_warden_applications").select("submitted_at")
+        .eq("society",application).eq("applicant",username).maybeSingle().throwOnError();
+      return json(data);
+    }
     const id = params.get("thread");
     if (id) {
       const {data:thread} = await db.from("fs_threads").select("*").eq("id",id).maybeSingle().throwOnError();
@@ -79,6 +90,34 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action === "apply-warden") {
+    if (!username) return fail("Log in to apply.",401);
+    if (data.username !== username) return fail("Your session changed. Refresh to continue.",409);
+    if (typeof data.society !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(data.society) ||
+        data.society.length > 32) return fail("Invalid society.");
+    const society = await findSociety(data.society);
+    if (!society) return fail("Society not found.",404);
+    if (society.wardens.some(warden=>warden.username===username)) return fail("You are already a Warden here.",409);
+    const questions = wardenQuestions(society.slug,society.founder===null);
+    const answers: Record<string,string> = {};
+    for (const {id} of questions) {
+      const response = data.answers?.[id];
+      if (typeof response !== "string" || response.trim().length < 60 || response.length > 2400)
+        return fail("Write 60–2,400 characters for every answer.");
+      answers[id] = response.trim();
+    }
+    const criteria = questions.map(({id})=>{
+      const result = score(answers[id],weights.models[id]);
+      return {id,score:result.evidence >= 5 ? Math.round(result.score) : null};
+    });
+    const {data:receipt,error} = await db.from("fs_warden_applications")
+      .insert({society:society.slug,applicant:username,questions,answers,
+        evaluation:{version:weights.version,criteria,requiresHumanReview:true}})
+      .select("submitted_at").single();
+    if (error?.code === "23505") return fail("You already applied to this society.",409);
+    if (error) throw error;
+    return json(receipt);
+  }
   if (action === "society") {
     if (!username) return fail("Log in to create a society.",401);
     if (data.username!==username) return fail("Your session changed. Refresh before creating a society.",409);

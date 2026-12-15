@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Plus, Shield, X } from "lucide-react";
 import { api, societySlug, type Society } from "@/lib/board";
 import { Byline } from "./Byline";
+import { WardenApplication } from "./WardenApplication";
 
 export function CreateSociety({username}:{username:string|null|undefined}) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,7 +61,7 @@ export function CreateSociety({username}:{username:string|null|undefined}) {
   </>;
 }
 
-export function Wardens({society}:{society:Society}) {
+export function Wardens({society,username}:{society:Society;username?:string|null}) {
   return <section className="mb-6 flex flex-wrap items-center justify-between gap-4 border border-white/10 bg-zinc-950 p-5 text-sm">
     <div>
       <h2 className="mb-2 flex items-center gap-2 font-semibold text-white"><Shield size={16} className="text-[#E4FF00]"/> Wardens</h2>
@@ -68,9 +69,6 @@ export function Wardens({society}:{society:Society}) {
         {society.wardens.length ? society.wardens.map(w=><Byline key={w.username} author={w}/>) : "Warden positions open"}
       </div>
     </div>
-    <div className="text-center">
-      <button disabled className="cursor-not-allowed border border-zinc-700 px-4 py-2 font-semibold text-zinc-300">Apply to be a Warden</button>
-      <p className="mt-1 text-xs text-zinc-400">Applications coming soon</p>
-    </div>
+    <WardenApplication society={society} username={username}/>
   </section>;
 }

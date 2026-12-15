@@ -212,7 +212,7 @@ export function Feed({channel,directory}:{channel?:string;directory:Society[]}) 
               </div>
             </div>
 
-            {society && <Wardens society={society}/>}
+            {society && <Wardens society={society} username={account.name}/>}
             {!status && !threads.length && <p className="py-10 text-center text-zinc-400">No threads yet. Start the first discussion.</p>}
             <motion.div variants={feedVariants} initial="hidden" animate="show" className="flex flex-col gap-5">
                 {sortedThreads.map((t) => (
