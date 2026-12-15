@@ -62,7 +62,7 @@ export async function GET(req:NextRequest) {
     }
     const readPosts = (slugs:string[]|null)=>pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
-        .select("id,channel,title,excerpt,is_explicit,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
+        .select("id,channel,title,excerpt,is_explicit,media_url,media_urls,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
         .eq("removed",removed).eq("fs_replies.removed",false)
         .order("created_at",{ascending:false}).order("id").range(a,b);
       if (channel) return query.eq("channel",channel);

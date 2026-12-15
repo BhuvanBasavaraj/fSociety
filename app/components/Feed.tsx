@@ -11,6 +11,7 @@ import Account, { useAccount } from "../components/Account";
 import { api, type Society, type Post } from "@/lib/board";
 import { CreateSociety, Wardens } from "./SocietyControls";
 import { BoardSearch } from "./BoardSearch";
+import { ThreadMedia } from "./ThreadMedia";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -133,6 +134,7 @@ function ThreadCard({ t }: { t: Post }) {
         <div className="px-6 py-5">
           <h2 className="text-[18px] font-semibold tracking-tight leading-snug text-zinc-100 group-hover:text-[#E4FF00] transition-colors" style={{ fontFamily: "var(--font-sans)" }}><Link className="after:absolute after:inset-0" href={"/thread/"+t.id}>{t.title}</Link></h2>
           <p className="mt-2 text-[14px] leading-relaxed text-zinc-400 line-clamp-3" style={{ fontFamily: "var(--font-sans)" }}>{t.excerpt}</p>
+          <ThreadMedia post={t} preview/>
         </div>
 
         <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">

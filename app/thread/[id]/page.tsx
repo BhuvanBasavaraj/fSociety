@@ -112,8 +112,7 @@ function ThreadContent() {
           {thread.removed && <p className="mb-3 text-sm text-red-300">Removed from the society feed.</p>}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400"><ThreadText text={thread.excerpt}/></p>
           {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words"><ThreadText text={thread.body_text}/></p>}
-          <ThreadMedia key={thread.id} attachments={[...(thread.media_urls ?? []), ...(thread.media_url ? [thread.media_url] : [])]}
-            explicit={thread.is_explicit}/>
+          <ThreadMedia key={thread.id} post={thread}/>
           <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
             <span>BY: <Byline author={thread}/></span>
           </footer>
