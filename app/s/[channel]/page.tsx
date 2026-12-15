@@ -10,7 +10,7 @@ import { IBM_Plex_Mono, Inter } from "next/font/google";
 import { motion, MotionConfig, type Variants } from "framer-motion";
 
 // We import our custom Modal and our Supabase bridge
-import CreateThreadModal from "@/app/components/CreateThreadModal";
+import CreateThreadModal, { type NewThreadData } from "@/app/components/CreateThreadModal";
 import { supabase } from "@/lib/supabase";
 
 
@@ -18,7 +18,6 @@ const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], 
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
 const YELLOW = "#E4FF00";
-const BG = "#000000";
 
 /* ------------------------------------------------------------------ */
 /* Data Types & Constants                                             */
@@ -44,6 +43,7 @@ type Thread = {
   heat: 1 | 2 | 3 | 4 | 5;
   ageMinutes: number;
   restricted?: boolean;
+  author: string;
 };
 
 const SORTS = [
@@ -61,7 +61,6 @@ const fmtTtl = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(
 const fmtAge = (m: number) => (m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`);
 const pad = (n: number) => String(n).padStart(2, "0");
 const fmtClock = (s: number) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const feedVariants: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.1, delayChildren: 0.2 } } };
@@ -105,7 +104,7 @@ function LeftSidebar() {
         {CHANNELS.map((c) => <NavLink key={c.href} href={c.href} label={`/s/${c.label}`} live={c.live} active={pathname === c.href} />)}
       </nav>
       <div className="border-t border-white/10 p-6">
-        <Link href="/" className="block w-full border border-white/10 py-2.5 text-center text-[10px] font-mono tracking-[0.25em] text-zinc-500 transition-all hover:border-[#E4FF00] hover:text-[#E4FF00] hover:shadow-[0_0_15px_rgba(228,255,0,0.15)]">TERMINATE</Link>
+        <Link href="/intro" className="block w-full border border-white/10 py-2.5 text-center text-[10px] font-mono tracking-[0.25em] text-zinc-500 transition-all hover:border-[#E4FF00] hover:text-[#E4FF00] hover:shadow-[0_0_15px_rgba(228,255,0,0.15)]">LEAVE BOARD</Link>
       </div>
     </motion.aside>
   );
@@ -114,33 +113,34 @@ function LeftSidebar() {
 function ThreadCard({ t }: { t: Thread }) {
   const urgent = t.ttlMinutes < 120;
   return (
-    <motion.article layout variants={cardVariants} className="group relative border border-white/10 bg-white/[0.01] transition-all duration-300 hover:border-[#E4FF00]/50 hover:bg-white/[0.03] hover:shadow-[0_4px_30px_rgba(228,255,0,0.03)]">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
-        <span>THREAD <span className="text-zinc-400">#{t.id}</span></span>
-        <span className="flex items-center gap-3">
-          <span>/s/{t.channel}</span>
-          <span style={{ color: t.restricted ? YELLOW : undefined }}>{t.restricted ? "CLASS: RESTRICTED" : "CLASS: OPEN"}</span>
-        </span>
-      </header>
-      <div className="px-6 py-5">
-        <h2 className="text-[18px] font-semibold tracking-tight leading-snug text-zinc-100 group-hover:text-[#E4FF00] transition-colors" style={{ fontFamily: "var(--font-sans)" }}>{t.title}</h2>
-        <p className="mt-2 text-[14px] leading-relaxed text-zinc-400" style={{ fontFamily: "var(--font-sans)" }}>{t.excerpt}</p>
-      </div>
-      <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
-        <span className="flex items-center gap-2">TTL:<span className={urgent ? "font-bold text-[#E4FF00]" : "text-zinc-300"}>{fmtTtl(t.ttlMinutes)}</span></span>
-        <span>CONTRIBUTORS: <span className="text-zinc-300">{t.contributors}</span></span>
-        <span>REPLIES: <span className="text-zinc-300">{t.replies}</span></span>
-        <span className="ml-auto">{fmtAge(t.ageMinutes)}</span>
-      </footer>
-    </motion.article>
+    <Link href={`/thread/${t.id}`} className="block outline-none">
+      <motion.article layout variants={cardVariants} className="group relative border border-white/10 bg-white/[0.01] transition-all duration-300 hover:border-[#E4FF00]/50 hover:bg-white/[0.03] hover:shadow-[0_4px_30px_rgba(228,255,0,0.03)] cursor-pointer">
+        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
+          <span>THREAD <span className="text-zinc-400">#{t.id}</span></span>
+          <span className="flex items-center gap-3">
+            <span>/s/{t.channel}</span>
+            <span style={{ color: t.restricted ? YELLOW : undefined }}>{t.restricted ? "CLASS: RESTRICTED" : "CLASS: OPEN"}</span>
+          </span>
+        </header>
+        <div className="px-6 py-5">
+          <h2 className="text-[18px] font-semibold tracking-tight leading-snug text-zinc-100 group-hover:text-[#E4FF00] transition-colors" style={{ fontFamily: "var(--font-sans)" }}>{t.title}</h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-zinc-400 line-clamp-3" style={{ fontFamily: "var(--font-sans)" }}>{t.excerpt}</p>
+        </div>
+        <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 px-6 py-3 text-[10px] uppercase font-mono tracking-wider text-zinc-500">
+          <span className="flex items-center gap-2">BY:<span className="font-bold text-zinc-300">{t.author}</span></span>
+          <span className="flex items-center gap-2">TTL:<span className={urgent ? "font-bold text-[#E4FF00]" : "text-zinc-300"}>{fmtTtl(t.ttlMinutes)}</span></span>
+          <span>CONTRIBUTORS: <span className="text-zinc-300">{t.contributors}</span></span>
+          <span>REPLIES: <span className="text-zinc-300">{t.replies}</span></span>
+          <span className="ml-auto">{fmtAge(t.ageMinutes)}</span>
+        </footer>
+      </motion.article>
+    </Link>
   );
 }
 
 function RightSidebar() {
   const [uptime, setUptime] = useState(0);
-  const [sessionId, setSessionId] = useState("--------");
   useEffect(() => {
-    setSessionId(Array.from({ length: 8 }, () => "0123456789ABCDEF"[rand(0, 15)]).join(""));
     const clock = setInterval(() => setUptime((u) => u + 1), 1000);
     return () => clearInterval(clock);
   }, []);
@@ -150,10 +150,9 @@ function RightSidebar() {
         <h3 className="text-[10px] tracking-[0.25em] text-zinc-600 font-mono">SESSION</h3>
         <div className="mt-4 flex items-center gap-3 text-[12px] font-sans font-semibold tracking-tight text-[#E4FF00]">
           <motion.span className="h-2 w-2 rounded-full bg-[#E4FF00] shadow-[0_0_10px_rgba(228,255,0,0.8)]" animate={{ opacity: [1, 0.2, 1] }} transition={{ duration: 2, repeat: Infinity }} />
-          SECURE / ANONYMOUS
+          POSTING AS ANONYMOUS
         </div>
         <div className="mt-4 flex flex-col gap-2 text-[11px] font-mono text-zinc-500">
-          <div className="flex justify-between"><span>ID</span><span className="text-zinc-300">0x{sessionId}</span></div>
           <div className="flex justify-between"><span>UPTIME</span><span className="text-zinc-300">{fmtClock(uptime)}</span></div>
         </div>
       </section>
@@ -196,6 +195,7 @@ function ChannelContent() {
           replies: row.replies,
           heat: row.heat,
           ageMinutes: row.age_minutes,
+          author: row.author,
         }));
         setThreadList(mappedThreads);
       }
@@ -205,11 +205,9 @@ function ChannelContent() {
     fetchChannelThreads();
   }, [activeChannel]);
 
-  const handleCreateThread = (newThread: { title: string; channel: string; excerpt: string }) => {
-    const randomHex = () => Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, "0");
-    const generatedId = `${randomHex()}-${randomHex()}`;
+  const handleCreateThread = (newThread: NewThreadData) => {
     const created: Thread = {
-      id: generatedId,
+      id: newThread.id,
       channel: newThread.channel,
       title: newThread.title,
       excerpt: newThread.excerpt,
@@ -218,8 +216,9 @@ function ChannelContent() {
       replies: 0,
       heat: 5,
       ageMinutes: 0,
+      author: newThread.author,
     };
-    
+
     if (newThread.channel === activeChannel) {
         setThreadList((prev) => [created, ...prev]);
     }
@@ -240,7 +239,7 @@ function ChannelContent() {
 
         <main className="relative min-w-0 flex-1 overflow-y-auto [scrollbar-width:none]">
           <div className="relative z-10 mx-auto max-w-4xl px-6 pb-16 pt-8">
-            
+
             <div className="sticky top-0 z-20 -mx-6 mb-8 flex items-center justify-between border-b border-white/10 bg-black/80 px-6 py-4 backdrop-blur-md">
               <div>
                 <h1 className="text-2xl font-bold tracking-tighter text-[#E4FF00] font-sans">
@@ -263,7 +262,7 @@ function ChannelContent() {
                     );
                   })}
                 </div>
-                
+
                 <button onClick={() => setIsModalOpen(true)} className="bg-white/10 border border-white/20 text-white px-5 py-2 text-[10px] font-mono font-bold tracking-widest hover:bg-[#E4FF00] hover:text-black hover:border-[#E4FF00] hover:shadow-[0_0_20px_rgba(228,255,0,0.4)] transition-all duration-300">
                   + NEW THREAD
                 </button>
