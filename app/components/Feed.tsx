@@ -10,7 +10,7 @@ import { Byline } from "@/app/components/Byline";
 import Account, { useAccount } from "../components/Account";
 import { api, type Society, type Post } from "@/lib/board";
 import { CreateSociety, Wardens } from "./SocietyControls";
-import { SocietySearch } from "./SocietySearch";
+import { BoardSearch } from "./BoardSearch";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -243,7 +243,7 @@ export function Feed({channel,directory,showAdmin=false}:{channel?:string;direct
                 <Account {...account}/>
               </div>
             </div>
-            <SocietySearch societies={societies} username={username} joined={joined} pending={savingMembership}
+            <BoardSearch societies={societies} username={username} joined={joined} pending={savingMembership}
               canChange={Boolean(currentMemberships && !currentMemberships.error)} onToggle={changeMembership}/>
             {(membershipError || currentMemberships?.error) && <p role="alert" className="mb-4 text-sm text-red-300">{membershipError || currentMemberships?.error}</p>}
             <nav aria-label="Societies" className="py-3 text-sm text-zinc-400 lg:hidden">
