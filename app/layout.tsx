@@ -14,6 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "fSociety",
+  icons: { icon: "/mask.svg" },
   description: "Browse societies and join public discussions.",
 };
 

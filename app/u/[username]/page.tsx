@@ -2,8 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { historyFor } from "@/lib/store.mjs";
-import { database } from "@/lib/database";
+import { historyFor } from "@/lib/database";
 import { Byline } from "@/app/components/Byline";
 import type { Reply, Post } from "@/lib/board";
 
@@ -11,9 +10,10 @@ type Comment = Reply & Pick<Post,"channel"|"title"> & {owner:string|null;thread_
 async function Profile({params}:PageProps<"/u/[username]">) {
   await connection();
   const name = (await params).username.toLowerCase();
-  const history = historyFor(database(),name);
+  const history = await historyFor(name).catch(()=>undefined);
+  if (history===undefined) return <p>Profiles are temporarily unavailable.</p>;
   if (!history) notFound();
-  const threads:Post[] = history.threads;
+  const threads = history.threads;
   const comments:Comment[] = history.comments;
   const mine = comments.filter(c=>c.username===name);
   const onThreads = comments.filter(c=>c.owner===name && c.username!==name);

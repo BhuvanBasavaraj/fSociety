@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase, writeAsGuest } from "@/lib/supabase";
 
 import { api, societies, type Post } from "@/lib/board";
 
@@ -31,28 +30,15 @@ export default function CreateThreadModal({ isOpen, onClose, onSubmit, username,
 
     setIsSubmitting(true);
     try {
-      const generatedId = crypto.randomUUID();
       let mediaUrl = null;
-
-      // 1. If a file is attached, upload it to the Evidence Vault first
       if (file) {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${generatedId}-evidence.${fileExt}`; // Create a unique file name
-
-        const { error: uploadError } = await writeAsGuest(() => supabase.storage
-          .from('evidence-vault')
-          .upload(fileName, file));
-
-        if (uploadError) throw new Error("Storage failure: " + uploadError.message);
-
-        // Get the public URL of the uploaded file
-        const { data: urlData } = supabase.storage
-          .from('evidence-vault')
-          .getPublicUrl(fileName);
-
-        mediaUrl = urlData.publicUrl;
+        const body = new FormData();
+        body.set("file",file);
+        const res = await fetch("/api/media",{method:"POST",body});
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error);
+        mediaUrl = result.url;
       }
-
       const post = await api<Post>("",{action:"thread",username,title,channel,excerpt,
         body_text:bodyText,media_url:mediaUrl,is_explicit:isExplicit});
       onSubmit(post);

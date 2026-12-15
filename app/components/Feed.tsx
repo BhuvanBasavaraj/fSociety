@@ -38,10 +38,7 @@ const feedVariants: Variants = { hidden: {}, show: { transition: { staggerChildr
 function Logo() {
   return (
     <div className="flex items-center gap-3 border-b border-white/10 px-6 py-6">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" className="drop-shadow-[0_0_10px_rgba(228,255,0,0.8)]">
-        <path d="M12 2L22 22H2L12 2Z" fill="#E4FF00" />
-        <circle cx="12" cy="15" r="3" fill="#000000" />
-      </svg>
+      <span aria-hidden className="society-mark"/>
       <span className="text-lg font-sans font-bold tracking-tighter text-white">fSociety</span>
     </div>
   );
@@ -162,7 +159,7 @@ export function Feed({channel}:{channel?:string}) {
     let active = true;
     api<Post[]>(channel ? "?channel="+encodeURIComponent(channel) : "").then(rows=>{
       if(active){setThreads(rows);setStatus("")}
-    }).catch(()=>{if(active)setStatus("Could not load threads. Refresh to retry.")});
+    }).catch(()=>{if(active)setStatus("Supabase is unavailable. Refresh to retry.")});
     return ()=>{active=false};
   },[channel]);
 

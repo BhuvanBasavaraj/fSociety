@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/", destination: "/board", permanent: false },
-      { source: "/login", destination: "/board", permanent: false },
+      { source: "/register", destination: "/login?mode=register", permanent: false },
     ];
   },
   experimental: {
@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   turbopack: {
     rules: {
-      "*.css": {
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },

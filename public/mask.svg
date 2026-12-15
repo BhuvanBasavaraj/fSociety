@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 320">
+  <defs>
+    <path id="half" d="M120 13C57 13 13 47 20 116L30 185Q32 227 60 253L105 299Q112 306 120 306Z"/>
+    <g id="face">
+      <path d="M16 79Q30 78 35 96L35 116Q28 108 18 110ZM18 114Q27 110 34 121L23 131ZM24 135L38 126Q35 137 24 145Z"/>
+      <path d="M42 101Q54 77 76 83Q86 86 111 101Q109 121 92 110L75 97Q64 88 42 101Z"/>
+      <path d="M39 110L47 107L39 124ZM46 136Q61 108 85 119L99 137Q83 127 70 138L53 141L66 135Q57 132 46 136Z"/>
+      <path d="M65 114Q79 107 91 118L99 128Q78 109 65 114ZM40 156Q38 145 48 141L45 148ZM90 145L99 141L89 158Z"/>
+      <path d="M106 124Q112 136 94 154Q89 161 101 168Q95 159 103 155Q115 142 106 124Z"/>
+      <path d="M49 149Q32 176 69 182C86 185 100 164 120 181L123 202Q106 196 95 201L63 211Q33 217 32 186Q32 165 49 149Z"/>
+      <path d="M43 217L52 221L66 249Q47 232 43 217ZM68 259L96 283L104 296Z"/>
+      <path d="M95 231L111 245L115 269L120 241L120 306L106 302L103 263Z"/>
+    </g>
+    <mask id="cut">
+      <g fill="white"><use href="#half"/><use href="#half" transform="translate(240) scale(-1 1)"/><path d="M119 13h2v290h-2z"/></g>
+      <g fill="black">
+        <use href="#face"/><use href="#face" transform="translate(240) scale(-1 1)"/>
+        <path d="M72 208Q120 217 168 208Q120 257 72 208Z"/>
+        <path d="M79 210Q120 221 161 210Q120 226 79 210Z" fill="white"/>
+        <path d="M98 165Q112 161 118 170L112 170ZM142 165Q128 161 122 170L128 170Z"/>
+      </g>
+    </mask>
+  </defs>
+  <path fill="white" mask="url(#cut)" d="M0 0h240v320H0z"/>
+</svg>

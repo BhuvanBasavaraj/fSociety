@@ -7,3 +7,5 @@ body {
 button:enabled { cursor: pointer; }
 article, [id^="reply-"] { overflow-wrap: anywhere; }
 [id^="reply-"]:target { border-color: #e4ff00; }
+
+.society-mark { width: 30px; height: 40px; background: #e4ff00; mask: url("/mask.svg") center/contain no-repeat; }
