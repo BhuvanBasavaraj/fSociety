@@ -13,6 +13,7 @@ const json = (data:unknown) => NextResponse.json(data,{headers:{"Cache-Control":
 const tokenFor = (req: NextRequest) => req.cookies.get(cookie)?.value ?? "";
 
 const unavailable = () => fail("Supabase is unavailable. Please try again later.",503);
+const valid = (value:unknown,max:number) => typeof value==="string" && value.trim().length>0 && value.length<=max;
 
 export async function GET(req:NextRequest) {
   try {
@@ -66,7 +67,8 @@ export async function GET(req:NextRequest) {
         : {...reply,viewer_vote:votes.get(reply.id) ?? 0});
       const bans = canModerate ? await pages<{username:string}>((a,b)=>db.from("fs_society_bans")
         .select("username").eq("society",thread.channel).order("username").range(a,b)) : [];
-      return json({thread,replies,society,bans:bans.map(b=>b.username)});
+      const publicThread = thread.deleted_at ? {...thread,username:null,legacy_author:null,signal:0,noise:0} : thread;
+      return json({thread:publicThread,replies,society,bans:bans.map(b=>b.username)});
     }
     const channel = params.get("channel");
     const homeUser = !channel && params.has("home") ? await viewer(db,tokenFor(req)) : null;
@@ -84,7 +86,7 @@ export async function GET(req:NextRequest) {
     const readPosts = (slugs:string[]|null)=>pages<Post & {fs_replies:{count:number}[]}>((a,b)=>{
       const query = db.from("fs_threads")
         .select("id,channel,title,excerpt,is_explicit,media_url,media_urls,created_at,username,legacy_author,signal,noise,locked,pinned,removed,fs_replies(count)")
-        .eq("removed",removed).eq("fs_replies.removed",false).is("fs_replies.deleted_at",null)
+        .eq("removed",removed).is("deleted_at",null).eq("fs_replies.removed",false).is("fs_replies.deleted_at",null)
         .order("created_at",{ascending:false}).order("id").range(a,b);
       if (channel) return query.eq("channel",channel);
       return slugs ? query.in("channel",slugs) : query;
@@ -143,6 +145,26 @@ async function write(req:NextRequest) {
     } finally { hashing--; }
   }
   const username = await viewer(db,previous);
+  if (action==="edit-thread" || action==="delete-thread") {
+    if (!username) return fail("Log in to manage your threads.",401);
+    if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
+    if (!valid(data.thread,100)) return fail("Invalid thread.");
+    const editing = action==="edit-thread";
+    const {title,excerpt,body_text} = data;
+    if (editing && (!valid(title,180) || !valid(excerpt,2000) ||
+        typeof body_text!=="string" || body_text.length>50000)) return fail("Check the title, summary and text lengths.");
+    const now = new Date().toISOString();
+    const update = editing ? {title:title.trim(),excerpt:excerpt.trim(),body_text,edited_at:now}
+      : {title:"Thread deleted",excerpt:"",body_text:"",media_url:null,media_urls:[],edited_at:null,
+        deleted_at:now,locked:true,pinned:false};
+    let query = db.from("fs_threads").update(update).eq("id",data.thread)
+      .eq("username",username).is("deleted_at",null);
+    if (editing) query = query.eq("removed",false);
+    const {data:changed} = await query.select("id,title,excerpt,body_text,edited_at,deleted_at,media_url,media_urls,locked,pinned")
+      .maybeSingle().throwOnError();
+    if (!changed) return fail("Thread unavailable or it does not belong to you.",404);
+    return json(changed);
+  }
   if (action==="edit-comment" || action==="delete-comment") {
     if (!username) return fail("Log in to manage your comments.",401);
     if (data.username!==username) return fail("Your session changed. Refresh to continue.",409);
@@ -242,7 +264,6 @@ async function write(req:NextRequest) {
   if (action !== "vote" && data.username !== username) return fail("Your session changed. Refresh before posting.",409);
   const created = new Date().toISOString();
   const id = randomBytes(8).toString("hex");
-  const valid = (s:unknown,max:number) => typeof s==="string" && s.trim().length>0 && s.length<=max;
   if (action==="thread") {
     const {channel,title,excerpt,body_text,media_url,media_urls,is_explicit} = data;
     if (!valid(channel,32) || !await findSociety(channel) || !valid(title,180) || !valid(excerpt,2000) ||
@@ -262,7 +283,7 @@ async function write(req:NextRequest) {
     return json({...post,replies:0});
   }
   if (!valid(data.thread,100)) return fail("Invalid thread");
-  const {data:thread} = await db.from("fs_threads").select("id,channel,locked,removed").eq("id",data.thread).maybeSingle().throwOnError();
+  const {data:thread} = await db.from("fs_threads").select("id,channel,locked,removed,deleted_at").eq("id",data.thread).maybeSingle().throwOnError();
   if (!thread) return fail("Thread not found",404);
   const society = await findSociety(thread.channel);
   if (!society) return fail("This discussion is archived.",409);
@@ -289,11 +310,13 @@ async function write(req:NextRequest) {
       if (!reply) return fail("Reply not found.",404);
     } else {
       if (field!=="locked" && field!=="pinned" && field!=="removed") return fail("Invalid thread action.");
-      await db.from("fs_threads").update({[field]:value}).eq("id",thread.id).throwOnError();
+      const {data:changed} = await db.from("fs_threads").update({[field]:value})
+        .eq("id",thread.id).is("deleted_at",null).select("id").maybeSingle().throwOnError();
+      if (!changed) return fail("Thread unavailable.",404);
     }
     return json(value);
   }
-  if (thread.removed) return fail("Thread not found",404);
+  if (thread.removed || thread.deleted_at) return fail("Thread unavailable.",404);
   if (action==="reply" && valid(data.content,10000)) {
     if (thread.locked) return fail("Replies are locked.",409);
     const parent = data.parent_id;

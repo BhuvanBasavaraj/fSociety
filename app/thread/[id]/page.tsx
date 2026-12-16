@@ -10,6 +10,7 @@ import Account, { useAccount } from "@/app/components/Account";
 import { api, type Post, type Reply, type Society } from "@/lib/board";
 import { ThreadMedia, ThreadText } from "@/app/components/ThreadMedia";
 import { ReplyEditor, ThreadReplies } from "@/app/components/ThreadReplies";
+import { OwnThreadActions } from "@/app/components/OwnThreadActions";
 
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-mono" });
 const sans = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -50,7 +51,7 @@ function ThreadContent() {
 
   if (!thread) return <Link href="/board">Thread unavailable. Return to board</Link>;
 
-  const postingClosed = !society || thread.locked || thread.removed || Boolean(account.name && bans.includes(account.name));
+  const postingClosed = !society || thread.locked || thread.removed || Boolean(thread.deleted_at) || Boolean(account.name && bans.includes(account.name));
   const isWarden = society?.wardens.some(w=>w.username===account.name);
   async function moderate(field:"locked"|"pinned"|"removed"|"banned",value:boolean, options:{reply?:string;target?:string} = {}) {
     setChangingLock(true);
@@ -94,14 +95,19 @@ function ThreadContent() {
             <span>THREAD #{thread.id}</span>
           </header>
           <h1 className="mb-6 text-2xl font-bold tracking-tight text-white">{thread.title}</h1>
-          {thread.removed && <p className="mb-3 text-sm text-red-300">Removed from the society feed.</p>}
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400"><ThreadText text={thread.excerpt}/></p>
-          {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words"><ThreadText text={thread.body_text}/></p>}
-          <ThreadMedia key={thread.id} post={thread}/>
-          <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
-            <span>BY: <Byline author={thread}/></span>
-          </footer>
-          {isWarden && <div aria-label="Moderate thread" className="mt-5 flex flex-wrap gap-4 text-sm text-[#E4FF00]">
+          {thread.deleted_at ? <p className="text-sm text-zinc-400">The author deleted this thread. The discussion is still available below.</p> : <>
+            {thread.removed && <p className="mb-3 text-sm text-red-300">Removed from the society feed.</p>}
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400"><ThreadText text={thread.excerpt}/></p>
+            {thread.body_text && <p className="mt-4 whitespace-pre-wrap break-words"><ThreadText text={thread.body_text}/></p>}
+            <ThreadMedia key={thread.id} post={thread}/>
+            <footer className="mt-8 flex items-center gap-4 text-[10px] font-mono tracking-widest uppercase text-zinc-500">
+              <span>BY: <Byline author={thread}/></span>
+              {thread.edited_at && <time dateTime={thread.edited_at} title={new Date(thread.edited_at).toLocaleString()}>Edited</time>}
+            </footer>
+            {account.name && account.name===thread.username && <OwnThreadActions key={thread.id} thread={thread}
+              username={account.name} onChanged={update=>setThread(current=>current && {...current,...update})}/>}
+          </>}
+          {isWarden && !thread.deleted_at && <div aria-label="Moderate thread" className="mt-5 flex flex-wrap gap-4 text-sm text-[#E4FF00]">
             <button disabled={changingLock} onClick={()=>moderate("locked",!thread.locked)}>{thread.locked?"Unlock replies":"Lock replies"}</button>
             <button disabled={changingLock} onClick={()=>moderate("pinned",!thread.pinned)}>{thread.pinned?"Unpin thread":"Pin thread"}</button>
             <button disabled={changingLock} onClick={()=>moderate("removed",!thread.removed)}>{thread.removed?"Restore thread":"Remove thread"}</button>
@@ -122,7 +128,8 @@ function ThreadContent() {
             {banControl(reply.username)}
           </div>}/>
         {postingClosed ? <p className="text-sm text-zinc-400">
-          {!society ? "This discussion is archived." : thread.removed ? "This discussion has been removed." :
+          {thread.deleted_at ? "This discussion is closed to new comments." :
+            !society ? "This discussion is archived." : thread.removed ? "This discussion has been removed." :
             thread.locked ? "A Warden has locked replies." : "Posting is suspended in this society."}
         </p> : <ReplyEditor threadId={threadId} username={account.name}
           onPosted={reply=>setReplies(current=>[...current,reply])}/>}

@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       if (matches.size === resultLimit) break;
       for (let offset = 0; offset < slugs.length; offset += 100) {
         const { data } = await db.from("fs_threads").select("id,title,channel,excerpt,is_explicit")
-          .eq("removed", false).in("channel", slugs.slice(offset, offset + 100))
+          .eq("removed", false).is("deleted_at",null).in("channel", slugs.slice(offset, offset + 100))
           .filter(field, "imatch", literal).order("created_at", { ascending: false }).order("id")
           .limit(resultLimit * 2).throwOnError();
         for (const thread of data) {

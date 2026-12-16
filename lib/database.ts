@@ -95,15 +95,17 @@ export async function historyFor(name:string) {
   const {data} = await db.from("fs_users").select("name").eq("name",name).maybeSingle().throwOnError();
   if (!data) return null;
   const threads = await pages<Pick<Post,"id"|"title"|"channel"|"created_at">>((a,b)=>
-    db.from("fs_threads").select("id,title,channel,created_at").eq("username",name).eq("removed",false)
+    db.from("fs_threads").select("id,title,channel,created_at").eq("username",name).eq("removed",false).is("deleted_at",null)
       .order("created_at",{ascending:false}).order("id").range(a,b));
-  const read = (mine:boolean)=>pages<Reply & {thread_id:string;post:Pick<Post,"channel"|"title"|"username">}>((a,b)=>
-    db.from("fs_replies").select("*,post:fs_threads!inner(title,channel,username)")
+  const read = (mine:boolean)=>pages<Reply & {thread_id:string;post:Pick<Post,"channel"|"title"|"username"|"deleted_at">}>((a,b)=>{
+    const query = db.from("fs_replies").select("*,post:fs_threads!inner(title,channel,username,deleted_at)")
       .eq("removed",false).is("deleted_at",null).eq("post.removed",false)
-      .eq(mine?"username":"post.username",name).order("created_at",{ascending:false}).order("id").range(a,b));
+      .order("created_at",{ascending:false}).order("id").range(a,b);
+    return mine ? query.eq("username",name) : query.eq("post.username",name).is("post.deleted_at",null);
+  });
   const [own,received] = await Promise.all([read(true),read(false)]);
   const comments:Comment[] = [...own,...received.filter(c=>c.username!==name)].map(({post,...c})=>({
-    ...c,title:post.title,channel:post.channel,owner:post.username
+    ...c,title:post.title,channel:post.channel,owner:post.deleted_at ? null : post.username
   }));
   return {threads,comments};
 }

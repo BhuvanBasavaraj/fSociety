@@ -7,6 +7,7 @@ export type Post = Author & {
   id:string; title:string; channel:string; excerpt:string; body_text:string;
   media_url:string | null; media_urls?:string[]; created_at:string; is_explicit:boolean;
   signal:number; noise:number; replies:number; locked:boolean; pinned:boolean; removed:boolean;
+  edited_at?:string|null; deleted_at?:string|null;
 };
 export type CommentVote = -1 | 0 | 1;
 export type Reply = Author & {
